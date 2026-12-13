@@ -120,9 +120,9 @@ test('Android tablet layout preserves touch targets and canvas full working area
     await expect(page.getByTestId('canvas-input-surface')).toHaveAttribute('data-ready', 'true');
     await expect(page.locator('header')).toHaveCount(0);
     await expect(nav).toHaveCount(0);
-    await expect(page.getByRole('link', { name: '작업 공간으로 돌아가기' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '작업 공간으로', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-    await page.getByRole('link', { name: '작업 공간으로 돌아가기' }).click();
+    await page.getByRole('button', { name: '작업 공간으로', exact: true }).click();
     await expect(nav).toBeVisible();
   } finally {
     expect((await request.delete(`${api}/api/canvas/documents/${id}`, { headers })).ok()).toBeTruthy();

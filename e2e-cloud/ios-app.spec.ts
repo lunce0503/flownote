@@ -97,6 +97,6 @@ test('iPad canvas keeps the full editor and persists pointer strokes across relo
     await page.mouse.move(box!.x + 300, box!.y + 300, { steps: 12 }); await page.mouse.up();
     await expect.poll(async () => (await (await request.get(`${api}/api/canvas/load?canvasId=${id}`, { headers })).json()).lines.length).toBe(1);
     await page.reload(); await expect(page.getByTestId('canvas-render-surface')).toHaveAttribute('data-visible-line-count', '1');
-    await expect(page.getByRole('link', { name: '작업 공간으로 돌아가기' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '작업 공간으로', exact: true })).toBeVisible();
   } finally { expect((await request.delete(`${api}/api/canvas/documents/${id}`, { headers })).ok()).toBeTruthy(); }
 });
