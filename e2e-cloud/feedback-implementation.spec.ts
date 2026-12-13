@@ -63,12 +63,13 @@ test('profile changes persist and email change requires current password', async
   await expect(page.getByLabel('이메일', { exact: true })).toHaveValue(changedEmail);
 });
 
-test('canvas suggests tasks and schedules, preserves the planner, and uses round white library controls', async ({ page, request }) => {
+test('canvas suggests tasks and schedules, preserves the planner, and uses shared workspace controls', async ({ page, request }) => {
   await page.goto(`/canvas/${canvasId}`);
   await expect(page.getByTestId('canvas-input-surface')).toHaveAttribute('data-ready', 'true');
   const library = page.getByTestId('canvas-library-button').filter({ visible: true });
-  await expect(library).toHaveClass(/rounded-full/);
-  await expect(library).toHaveClass(/bg-white/);
+  await expect(library).toHaveAccessibleName('작업 공간으로');
+  await expect(library).toHaveCSS('border-radius', '8px');
+  await expect(library).toHaveCSS('background-color', 'rgb(245, 241, 232)');
   await page.getByRole('button', { name: '플래너 제안', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '캔버스 플래너 제안' });
   await expect(panel.getByLabel('제안 내용').nth(0)).toHaveValue(canvasTitle);

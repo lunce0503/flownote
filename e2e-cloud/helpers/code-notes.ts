@@ -67,7 +67,7 @@ export function registerCodeNotes(engine: string) {
         await page.reload();await expect(editor(page)).toBeVisible();
         const loaded=await(await request.get(api+'/api/notes/'+id,{headers})).json();
         expect(loaded.content.text).toBe(updatedText);expect(loaded.content.encoding).toBe(encoding);
-        await page.getByLabel('노트 세부 설정',{exact:true}).click();
+        await page.getByRole('button',{name:'노트 세부 설정',exact:true}).click();
         const pending=page.waitForEvent('download');await page.getByRole('button',{name:'파일 내보내기',exact:true}).click();
         const download=await pending;expect(download.suggestedFilename()).toBe(name);
         const stream=await download.createReadStream(),chunks:Buffer[]=[];for await(const chunk of stream!)chunks.push(Buffer.from(chunk));

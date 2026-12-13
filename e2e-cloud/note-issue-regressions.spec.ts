@@ -70,7 +70,7 @@ test('reconnect revalidates revision without false review and resumes pending sa
     await expect(page.getByRole('alert').filter({hasText:'다른 창의 변경'})).toBeVisible({timeout:30000});
     await expect(editor).toHaveText('preserve this local draft');await other.close();
     const saved=await(await request.get(api+'/api/notes/'+id,{headers})).json();expect(saved.content.text).toBe('real remote change');
-    await page.getByLabel('노트 세부 설정',{exact:true}).click();const download=page.waitForEvent('download');await page.getByRole('button',{name:'파일 내보내기',exact:true}).click();expect((await download).suggestedFilename()).toBe('Reconnect.ts');
+    await page.getByRole('button',{name:'노트 세부 설정',exact:true}).click();const download=page.waitForEvent('download');await page.getByRole('button',{name:'파일 내보내기',exact:true}).click();expect((await download).suggestedFilename()).toBe('Reconnect.ts');
     page.once('dialog',dialog=>dialog.accept());
     await page.reload();await expect(page.getByRole('button',{name:'초안 내보내기',exact:true})).toBeVisible();
     const recovered=page.waitForEvent('download');await page.getByRole('button',{name:'초안 내보내기',exact:true}).click();

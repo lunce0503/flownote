@@ -19,7 +19,7 @@ test('iOS code export keeps code extensions and exact UTF-8/UTF-16 bytes through
     for(const [language,extension,encoding] of [['python','py','utf-16be'],['rust','rs','utf-8-bom'],['json','jsonc','utf-8']] as const){
       const name=`source-${randomUUID().slice(0,6)}.${extension}`,content=newCodeContent(language,'한글\r\n',encoding),bytes=codeFileBytes(content);
       ids.push(await importCodeNote(page,name,bytes));
-      await page.getByLabel('노트 세부 설정',{exact:true}).click();await page.getByRole('button',{name:'파일 내보내기',exact:true}).click();
+      await page.getByRole('button',{name:'노트 세부 설정',exact:true}).click();await page.getByRole('button',{name:'파일 내보내기',exact:true}).click();
       await expect.poll(()=>page.evaluate(()=>(window as unknown as {codeExports:string[]}).codeExports.length)).toBeGreaterThan(0);
       const raw=await page.evaluate(()=>(window as unknown as {codeExports:string[]}).codeExports.pop()!);
       const received=parseExport(raw,page.url(),web);expect(received.name).toBe(name);expect(Buffer.from(received.base64,'base64')).toEqual(Buffer.from(bytes));

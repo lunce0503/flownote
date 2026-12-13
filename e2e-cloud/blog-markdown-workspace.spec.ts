@@ -184,7 +184,7 @@ for (const width of [390, 820, 1440]) test(`workspace navigation and overflow at
     await page.keyboard.press('Escape'); await expect(toggle).toBeFocused();
     await toggle.click();
   }
-  const folder = page.getByRole('treeitem', { name: 'Synthetic folder', exact: true });
+  const folder = page.getByRole('treeitem', { name: /^Synthetic folder(?: \d+)?$/ });
   await folder.focus(); await page.keyboard.press('ArrowLeft'); await expect(folder).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('ArrowRight'); await expect(folder).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -219,7 +219,7 @@ test('sidebar creates, renames, moves and deletes files without arbitrary nestin
   const persisted=await(await request.get(`${api}/api/canvas/workspace-folders/${folder.id}`,{headers:headers()})).json();expect(persisted.name).toBe('UI folder');expect(persisted.category).toBe('UI category');
   await page.getByLabel('UI renamed note 파일 동작').click();
   await page.getByLabel('UI renamed note 이동').selectOption('shared:'+folder.id);
-  await expect(page.getByRole('group', { name: 'UI folder 자료', exact: true }).getByRole('treeitem', { name: 'UI renamed note', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'UI folder 자료', exact: true }).getByRole('treeitem', { name: 'UI renamed note.md', exact: true })).toBeVisible();
   const after = await (await request.get(`${api}/api/notes/${id}`, { headers: headers() })).json();
   expect(after.revision).toBe(before.revision); expect(after.content).toEqual(before.content);
   await page.getByLabel('UI folder 폴더 동작').click();
