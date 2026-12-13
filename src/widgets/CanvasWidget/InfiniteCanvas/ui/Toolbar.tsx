@@ -51,13 +51,13 @@ const PEN_COLORS = [
   { label: '보라', value: '#7C3AED' },
 ];
 
-// 원형 아이콘 버튼 공통 크기. 장식용 Palette(16)는 스와치와 정렬을 맞추기 위해 작게 유지한다.
+// 장식용 Palette(16)는 스와치와 정렬을 맞추기 위해 작게 유지한다.
 const TOOLBAR_ICON_SIZE = 18;
 
-const floatingPillClass = 'pointer-events-auto flex min-h-12 shrink-0 items-center gap-1 rounded-full bg-white/95 px-2 shadow-lg ring-1 ring-stone-200/80 backdrop-blur';
-const iconButtonClass = 'inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full p-3 text-stone-950 transition hover:bg-stone-100 active:scale-95';
-const selectedIconButtonClass = 'bg-stone-950 text-white hover:bg-stone-800';
-const libraryButtonClass = `${iconButtonClass} bg-white/95 shadow-lg ring-1 ring-stone-200/80 backdrop-blur`;
+const floatingToolbarClass = 'workspace-tool-surface pointer-events-auto flex min-h-11 shrink-0 items-center gap-1 px-1 shadow-sm';
+const iconButtonClass = 'workspace-tool-button inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center p-2 transition active:scale-95';
+const selectedIconButtonClass = 'workspace-tool-selected';
+const libraryButtonClass = `${iconButtonClass} workspace-tool-surface shadow-sm`;
 
 const TOUCH_TAP_MAX_MOVEMENT = 10;
 const TOUCH_CLICK_SUPPRESSION_MS = 700;
@@ -144,7 +144,7 @@ const PenColorPalette: React.FC<PenColorPaletteProps> = ({ penColor, onPenColorC
     <div
       id="canvas-pen-color-palette"
       data-pen-palette="true"
-      className={`${floatingPillClass} canvas-toolbar-scroll absolute left-1/2 top-[7.75rem] z-[60] max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-x-auto lg:top-16`}
+      className={`${floatingToolbarClass} canvas-toolbar-scroll absolute left-1/2 top-[7.75rem] z-[60] max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-x-auto lg:top-16`}
       role="dialog"
       aria-label="펜 색상 선택"
     >
@@ -431,7 +431,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         >
           <LayoutGrid size={TOOLBAR_ICON_SIZE} />
         </button>
-        <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="flex min-h-12 min-w-0 flex-1 items-center rounded-full bg-white/95 px-4 text-sm font-black shadow-lg ring-1 ring-stone-200/80 backdrop-blur" />
+        <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface flex min-h-11 min-w-0 flex-1 items-center px-3 text-sm font-semibold shadow-sm" />
         <div
           data-testid="canvas-save-status"
           data-save-state={saveState.status}
@@ -448,7 +448,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           ref={fileMenuButtonRef}
           type="button"
           {...touchActivation(() => setIsFileMenuOpen((open) => !open))}
-          className={`${iconButtonClass} bg-white/95 shadow-lg ring-1 ring-stone-200/80 backdrop-blur`}
+          className={libraryButtonClass}
           aria-label="파일 동작"
           aria-haspopup="menu"
           aria-expanded={isFileMenuOpen}
@@ -494,7 +494,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </div>
 
       <div className="canvas-toolbar-scroll pointer-events-auto flex w-max max-w-full overflow-x-auto p-1 lg:hidden" aria-label="그리기 도구">
-        <div className={floatingPillClass}>
+        <div className={floatingToolbarClass}>
           <button
             type="button"
             {...touchActivation(handleUndo)}
@@ -538,7 +538,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div
           ref={mobileToolMenuRef}
           id="canvas-mobile-tool-menu"
-          className={`${floatingPillClass} canvas-toolbar-scroll max-w-full overflow-x-auto lg:hidden`}
+          className={`${floatingToolbarClass} canvas-toolbar-scroll max-w-full overflow-x-auto lg:hidden`}
           role="group"
           aria-label="도구 선택"
         >
@@ -588,9 +588,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
           <button type="button" {...touchActivation(onOpenPlannerSuggestions)} className={libraryButtonClass} aria-label="플래너 제안" title="캔버스에서 플래너 제안"><CalendarDays size={TOOLBAR_ICON_SIZE} /></button>
           <button type="button" {...touchActivation(onOpenPdfReader)} className={libraryButtonClass} aria-label="PDF 책 읽기" title="PDF 책 읽기"><BookOpen size={TOOLBAR_ICON_SIZE} /></button>
-          <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="pointer-events-auto flex min-h-12 max-w-[128px] shrink-0 items-center rounded-full bg-white/95 px-4 text-sm font-black shadow-lg ring-1 ring-stone-200/80 backdrop-blur sm:max-w-[220px] xl:max-w-xs" />
+          <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface pointer-events-auto flex min-h-11 max-w-[128px] shrink-0 items-center px-3 text-sm font-semibold shadow-sm sm:max-w-[220px] xl:max-w-xs" />
 
-          <div className={floatingPillClass} aria-label="도구">
+          <div className={floatingToolbarClass} aria-label="도구">
             <button
               type="button"
               {...touchActivation(handleUndo)}
@@ -636,7 +636,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         <div className="flex shrink-0 items-start gap-2">
-          <div className={floatingPillClass} aria-label="파일과 설정">
+          <div className={floatingToolbarClass} aria-label="파일과 설정">
             <div
               data-testid="canvas-save-status"
           data-save-state={saveState.status}

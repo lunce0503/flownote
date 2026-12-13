@@ -22,6 +22,7 @@ const routes = {
   signup: lazyRoute(() => import('./routers/SignUp/routes.tsx')),
   canvas: lazyRoute(() => import('./routers/Canvas/route.tsx')),
   canvasList: lazyRoute(() => import('./routers/Canvas/list.tsx')),
+  workspacePdf: lazyRoute(() => import('../pages/LibraryPage/WorkspacePdf.tsx')),
   planner: lazyRoute(() => import('./routers/Planner/route.tsx')),
   settings: lazyRoute(() => import('./routers/Settings/route.tsx')),
   adminCanvas: lazyRoute(() => import('./routers/AdminCanvas/route.tsx')),
@@ -90,6 +91,7 @@ export const capabilityManifest: Capability[] = [
     routes: [
       { path: '/canvas', element: routes.canvasList },
       { path: '/canvas/:canvasId', element: routes.canvas },
+      { path: '/canvas/pdf/:bookId', element: routes.workspacePdf },
     ],
   },
   {

@@ -1,4 +1,4 @@
-import { markdownSource, noteSettings } from './helpers/markdown';
+import { markdownSource, noteSettings, selectNoteView } from './helpers/markdown';
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -178,7 +178,7 @@ test('Android preserves the structured original and saves Markdown through the s
     await page.reload();
     await expect(page.getByLabel('노트 제목')).toHaveValue('Android edited note');
     await expect((await markdownSource(page))).toHaveValue('**서식 노트 원본** 앱에서 편집');
-    await page.getByRole('button', { name: '미리보기', exact: true }).click();
+    await selectNoteView(page, '미리보기');
     await expect(page.locator('strong').filter({ hasText: '서식 노트 원본' })).toBeVisible();
   } finally {
     expect((await request.delete(`${api}/api/notes/${id}`, { headers })).ok()).toBeTruthy();

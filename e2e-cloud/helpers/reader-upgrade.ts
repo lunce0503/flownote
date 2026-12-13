@@ -59,7 +59,7 @@ export function registerReaderUpgrade(engine:'chromium'|'webkit',width:number){
    await jump.fill('4');await page.getByRole('button',{name:'이동',exact:true}).click();await expect.poll(()=>pageNumbers(page)).toEqual(['3','4']);
    await expect(page.getByRole('status',{name:'현재 읽기 위치'})).toContainText('저장됨');
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
-   await page.reload();await page.getByRole('button',{name:'Synthetic reader upgrade 표지 보기'}).click();await page.getByRole('button',{name:'4쪽부터 이어 읽기'}).click();
+   await page.reload();await expect(page.getByRole('tab',{name:'Synthetic reader upgrade'})).toBeVisible();
    await expect.poll(()=>pageNumbers(page)).toEqual(['3','4']);
    await showReaderTools(page);
    await page.screenshot({path:test.info().outputPath('reader-spread.png'),fullPage:true});
@@ -84,8 +84,8 @@ export function registerReaderUpgrade(engine:'chromium'|'webkit',width:number){
    expect(terms.terms[0].page).toBe(2);expect(terms.terms[0].definition).toBe('직접 쓴 수학 메모');expect(terms.terms[0].sourceUrl).toBe('https://en.wiktionary.org/wiki/derivative');
   });
   test('finger swipes turn pages while zooming and multiple contacts preserve the current page',async({page,request})=>{
-   const actor=await createCloudActor(request);await openReader(page,actor);await swipe(page,engine);await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','2');
-   await swipe(page,engine,false);await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','1');
+   const actor=await createCloudActor(request);await openReader(page,actor);await swipe(page,engine,false);await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','2');
+   await swipe(page,engine);await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','1');
    await swipe(page,engine,true,true);await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','1');
    await showReaderTools(page);await page.getByRole('button',{name:'확대',exact:true}).click();await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','1');await swipe(page,engine);
    await expect(page.getByTestId('library-pdf-page')).toHaveAttribute('data-page','1');

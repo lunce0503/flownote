@@ -1,3 +1,4 @@
+import { selectNoteView } from './helpers/markdown';
 import {test,expect} from '@playwright/test';
 import {randomUUID,createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
@@ -16,9 +17,9 @@ for(const kind of ['preserved legacy','legacy image conversion'])test(kind+' cou
   await page.context().addCookies([{name:'__Host-flownote_session',value:a.token,url:web,secure:true,httpOnly:true,sameSite:'Strict'}]);await page.addInitScript(user=>localStorage.setItem('flownote_auth_user',JSON.stringify(user)),a.user);await page.goto(web+'/blog/'+id);
   const posts:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/notes'))posts.push('POST');});
   if(kind==='preserved legacy'){
-   await expect(page.getByRole('textbox',{name:'노트 편집',exact:true})).toContainText('Preserve current text');await page.getByRole('button',{name:'편집 도구',exact:true}).click();
+   await expect(page.getByRole('textbox',{name:'노트 편집',exact:true})).toContainText('Preserve current text');await selectNoteView(page, '편집 도구');
    for(const mode of ['live','source']){
-    if(mode==='source')await page.getByRole('button',{name:'원문',exact:true}).click();
+    if(mode==='source')await selectNoteView(page, '원문');
     await page.getByLabel('노트 이미지 파일',{exact:true}).setInputFiles({name:'near-limit.png',mimeType:'image/png',buffer:png});await expect(page.getByRole('alert').filter({hasText:'원본과 메타데이터'})).toBeVisible();
     const after=await(await request.get(api+'/api/notes/'+id,{headers})).json();expect(after.revision).toBe(before.revision);expect(hash(after.content)).toBe(hash(before.content));
    }

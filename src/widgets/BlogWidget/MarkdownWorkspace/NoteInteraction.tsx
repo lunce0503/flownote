@@ -220,11 +220,11 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
   };
 
   return <section className={`note-interaction${code ? ' note-interaction-code' : ''}`} data-testid="note-interaction" data-tool={tool}>
-    <div className="note-view-tools" role="toolbar" aria-label="노트 이동과 선택 도구">
+    <div className="workspace-tool-surface note-view-tools" role="toolbar" aria-label="노트 이동과 선택 도구">
       {(['edit', 'pan', 'lasso'] as const).map(action => {
         const { Icon, label } = actions[action];
-        return <button key={action} type="button" aria-label={`노트 ${label}`} aria-pressed={tool === action}
-          onMouseDown={event => event.preventDefault()} onClick={() => activate(action)}><Icon size={17} /><span>{label}</span></button>;
+        return <button key={action} type="button" aria-label={`노트 ${label}`} title={label} aria-pressed={tool === action}
+          onMouseDown={event => event.preventDefault()} onClick={() => activate(action)}><Icon size={17} aria-hidden="true" /></button>;
       })}
       {code && <>
         <button aria-label="노트 실행 취소" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.undo()}><Undo2 size={17} /></button>

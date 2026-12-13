@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BookOpen, Bookmark, ChevronRight, Download, Library, Plus, Search, Star, RefreshCw } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
 import { addBook, bookSubject, bookTitle, changeBook, defaultSubjects, deleteBook, inspectBook, listBooks, readBookFile, type Book, type BookChange, syncLibrary, type LibrarySyncStatus } from '@/features/library';
 import { downloadBlob } from '@/shared/lib/downloadBlob';
 import { isDeviceOnly } from '@/shared/lib/deviceMode';
 import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
-import BookReader from './BookReader';
 import Modal from './LibraryDialog';
 import './library.css';
 
@@ -81,6 +81,8 @@ function BookCover({ book, owner, close, read, change, remove }: { book: Book; o
 }
 
 function Bookshelf({ owner }: { owner: string }) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [books, setBooks] = useState<Book[]>([]);
   const [sync, setSync] = useState<LibrarySyncStatus>({ owner, message: isDeviceOnly() ? '동기화 꺼짐 · 이 기기에 보관' : '책장 동기화 준비 중…', busy: false, error: false });
   const [loaded, setLoaded] = useState(false);
@@ -89,8 +91,7 @@ function Bookshelf({ owner }: { owner: string }) {
   const [subject, setSubject] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [selectedId, setSelectedId] = useState('');
-  const [reading, setReading] = useState(false);
+  const [selectedId, setSelectedId] = useState(() => typeof location.state?.bookId === 'string' ? location.state.bookId : '');
   const selected = books.find(book => book.id === selectedId);
   useDocumentTitle('책장', selected?.title);
   useEffect(() => {
@@ -109,14 +110,10 @@ function Bookshelf({ owner }: { owner: string }) {
     const book = await changeBook(owner, id, update);
     setBooks(current => current.map(item => item.id === id ? book : item));
   }, [owner]);
-  const savePage = useCallback((page: number) => change(selectedId, { type: 'page', page }), [change, selectedId]);
   const subjects = [...new Set([...defaultSubjects, ...books.map(book => book.subject)])];
   const filtered = books.filter(book => (!subject || book.subject === subject) && (!onlyFavorites || book.favorite)
     && `${book.title} ${book.subject}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const shelfSubjects = [...new Set(filtered.map(book => book.subject))];
-  if (reading && selected) return <div className="workspace-surface textbook-library textbook-library-reading"><BookReader key={selectedId} book={selected} owner={owner} back={() => setReading(false)} savePage={savePage}
-    change={update => change(selected.id, update)} bookmark={page => { void change(selected.id, { type: 'bookmark', page }).catch(failure => setError(String(failure))); }} />{error && <p role="alert">{error}</p>}</div>;
-
   return <main className="workspace-surface textbook-library">
     <div className="library-shell">
       <aside className="library-sidebar" aria-label="책장 분류">
@@ -145,7 +142,7 @@ function Bookshelf({ owner }: { owner: string }) {
       </section>
     </div>
     {adding && <AddBook owner={owner} subjects={subjects} close={() => setAdding(false)} added={book => { setBooks(current => [...current.filter(item => item.id !== book.id), book]); setAdding(false); setSelectedId(book.id); }} />}
-    {selected && <BookCover key={selected.id} owner={owner} book={selected} close={() => setSelectedId('')} read={() => setReading(true)} change={update => change(selected.id, update)} remove={async () => { await deleteBook(owner, selected.id); setBooks(current => current.filter(book => book.id !== selected.id)); setSelectedId(''); }} />}
+    {selected && <BookCover key={selected.id} owner={owner} book={selected} close={() => setSelectedId('')} read={() => navigate(`/canvas/pdf/${encodeURIComponent(selected.id)}`)} change={update => change(selected.id, update)} remove={async () => { await deleteBook(owner, selected.id); setBooks(current => current.filter(book => book.id !== selected.id)); setSelectedId(''); }} />}
   </main>;
 }
 

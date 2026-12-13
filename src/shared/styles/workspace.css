@@ -28,7 +28,70 @@
 .workspace-surface :focus-visible { outline: 2px solid var(--workspace-ink); outline-offset: -2px; }
 .workspace-surface button:disabled { opacity: .5; cursor: default; }
 
-html[data-installed-app="true"] .workspace-surface { --workspace-shell-offset: 76px; }
+.workspace-document-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 50px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--workspace-border);
+  background: var(--workspace-sidebar);
+}
+.workspace-document-bar .workspace-bar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--workspace-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-surface .workspace-document-bar button {
+  flex: none;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 6px;
+}
+.workspace-explorer-panel {
+  flex: none;
+  width: clamp(220px, 22vw, 252px);
+  padding: 8px;
+  overflow: auto;
+  border-right: 1px solid var(--workspace-border);
+  background: var(--workspace-sidebar);
+}
+.workspace-explorer-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 6px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.workspace-explorer-panel .shared-folder-tree .canvas-tree-category {
+  margin: 14px 0 4px;
+  padding: 0 6px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+.workspace-tool-surface {
+  background: var(--workspace-sidebar);
+  color: var(--workspace-ink);
+  border: 1px solid var(--workspace-border);
+  border-radius: 8px;
+}
+.workspace-tool-button { border-radius: 6px; color: var(--workspace-ink); }
+.workspace-tool-button:hover { background: var(--workspace-subtle); }
+.workspace-tool-button.workspace-tool-selected,
+.workspace-tool-surface button[aria-pressed="true"] { background: var(--workspace-selected); color: var(--workspace-ink); }
+
+html[data-installed-app="true"] .workspace-surface { --workspace-shell-offset: var(--app-bottom-navigation-space, 76px); }
 @media (min-width: 1000px) {
   html[data-desktop-app="true"] .workspace-surface { --workspace-shell-offset: 0px; }
 }

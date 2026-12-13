@@ -1,0 +1,38 @@
+.workspace-action-menu {
+  position: fixed;
+  inset: 8px auto auto 8px;
+  width: min(200px, calc(100% - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--workspace-border);
+  border-radius: 8px;
+  background: var(--workspace-paper);
+  color: var(--workspace-ink);
+  box-shadow: 0 5px 18px #0002;
+}
+.workspace-action-menu::backdrop { background: transparent; }
+.workspace-action-menu-options { padding: 4px; }
+.workspace-surface .workspace-action-menu .workspace-action-menu-options > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  text-align: left;
+}
+.workspace-action-menu button svg { flex: none; color: var(--workspace-muted); }
+.workspace-action-menu button:hover { background: var(--workspace-subtle); }
+.workspace-surface .workspace-action-menu button[aria-pressed="true"] { background: var(--workspace-selected); }
+.workspace-action-menu-description {
+  margin: 0 0 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--workspace-border);
+  color: var(--workspace-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

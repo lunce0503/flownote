@@ -1,7 +1,5 @@
 import { expect, type Page } from '@playwright/test';
 export async function showReaderTools(page: Page) {
- const toggle=page.getByRole('button',{name:'읽기 도구 표시',exact:true});
- if(await toggle.isVisible())await toggle.click();
  await expect(page.getByRole('button',{name:'다음 페이지',exact:true})).toBeVisible();
 }
 export async function openReaderSettings(page:Page){

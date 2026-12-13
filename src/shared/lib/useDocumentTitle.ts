@@ -49,6 +49,7 @@ export const getRouteDocumentTitle = (pathname: string): [string, string?] => {
   if (pathname === "/blog") return ["작업 공간", "목록"];
   if (pathname.startsWith("/blog/")) return ["노트", "문서"];
   if (pathname === "/canvas") return ["작업 공간", "목록"];
+  if (pathname.startsWith("/canvas/pdf/")) return ["작업 공간", "PDF"];
   if (pathname.startsWith("/canvas/")) return ["캔버스", "캔버스"];
   if (pathname === "/planner") return ["플래너", new Date().toISOString().slice(0, 10)];
   if (pathname.startsWith("/social")) return ["소셜", "대화"];

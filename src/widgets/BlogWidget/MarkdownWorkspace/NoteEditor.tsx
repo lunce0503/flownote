@@ -2,11 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { convertLegacy, assertImageFits, assertNoteImageSaveFits, isMarkdown, noteDrafts, recoveryState, getNote, postNoteData, isCodeContent, noteFileName, assertCodeNoteFits } from '@/entities/blog';
 import type { BlockDataProps, NoteDraft } from '@/entities/blog';
 import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
+import { useWorkspaceTabTitle, WorkspaceActionMenu, type WorkspaceMenuAction } from '@/features/workspace';
 import { getAuthUser } from '@/shared/api';
 import { isDeviceOnly } from '@/shared/lib/deviceMode';
 import { getSyncClientId, subscribeSyncEvents } from '@/shared/lib/sync';
 import { createNoteSaveQueue, waitForNoteSave } from '@/features/blog';
-import { Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Menu, Check, LoaderCircle, CircleAlert } from 'lucide-react';
+import { Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Menu, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
 import MarkdownSource from './MarkdownSource';
 import NoteInteraction from './NoteInteraction';
 import type { NoteTextTools, RegisterNoteTools } from './noteMobileTools';
@@ -66,6 +67,7 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
   const editorTools = useRef<NoteTextTools | null>(null);
   const registerTools = useCallback<RegisterNoteTools>(tools => { editorTools.current = tools; }, []);
   useDocumentTitle("노트", note.title);
+  useWorkspaceTabTitle(note.title);
   const noteRef = useRef(initial);
   const [recovery, setRecovery] = useState(state !== 'matched' ? draft : null);
   const [status, setStatus] = useState(draftError ? '기기 초안 저장소를 사용할 수 없습니다 — 내보내기 필요' : state === 'matched' ? isDeviceOnly() ? '기기에 저장됨 · 동기화 꺼짐' : '서버에 저장됨' : '복구 확인 필요');
@@ -162,6 +164,30 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
   const legacy = Array.isArray(note.content) ? note.content : markdown?.legacy_original;
   const converted = Array.isArray(note.content) ? convertLegacy(note.content) : null;
   const validateImage=(value:string,src:string)=>assertImageFits(value,src,noteRef.current);
+  const settingsActions: WorkspaceMenuAction[] = [];
+  if (code) settingsActions.push({ label: '파일 내보내기', icon: <Download size={16} aria-hidden="true" />, run: () => downloadCodeNote(noteFileName(note), code) });
+  if (markdown) settingsActions.push({ label: '.md 내보내기', icon: <Download size={16} aria-hidden="true" />, run: () => downloadNote(`${note.title.replace(/\.md$/i, '') || 'note'}.md`, markdown.markdown) });
+  if (markdown || code) settingsActions.push(
+    { label: '저장 다시 시도', icon: <RefreshCw size={16} aria-hidden="true" />, disabled: !!recovery || needsReview, run: () => queue.retry() },
+    { label: '서버본·초안 확인', icon: <RefreshCw size={16} aria-hidden="true" />, run: () => {
+      if (!queue.hasPending || window.confirm('미저장 입력이 있습니다. 저장 실패가 있다면 먼저 파일로 내보내세요. 서버본과 기기 초안을 다시 확인할까요?')) reload();
+    } },
+  );
+  if (legacy) settingsActions.push(
+    { label: '원본 보기', icon: <Eye size={16} aria-hidden="true" />, pressed: original, run: () => setOriginal(value => !value) },
+    { label: '원본 JSON 내보내기', icon: <Download size={16} aria-hidden="true" />, run: () => downloadNote(`${note.title}-original.json`, JSON.stringify(legacy, null, 2), 'application/json') },
+  );
+  const viewActions = [
+    { label: '실시간 편집', icon: <Pencil size={16} aria-hidden="true" />, pressed: mode === 'edit', run: () => setMode('edit') },
+    { label: '원문', icon: <Code size={16} aria-hidden="true" />, pressed: mode === 'source', run: () => setMode('source') },
+    { label: '나란히', icon: <Columns2 size={16} aria-hidden="true" />, pressed: mode === 'split', run: () => setMode('split') },
+    { label: '미리보기', icon: <Eye size={16} aria-hidden="true" />, pressed: mode === 'preview', run: () => { setMode('preview'); setToolsOpen(false); } },
+  ];
+  if (mode === 'edit') viewActions.push({ label: '편집 도구', icon: <SlidersHorizontal size={16} aria-hidden="true" />, pressed: toolsOpen, run: () => setToolsOpen(value => !value) });
+  const offline = status.endsWith('동기화 꺼짐');
+  const pendingSave = /^(저장 중|변경됨|기기에 보관됨)$/.test(status);
+  const saveWarning = !offline && !pendingSave && status !== '서버에 저장됨';
+  const SaveIcon = saveWarning ? CircleAlert : pendingSave ? LoaderCircle : offline ? CloudOff : Check;
   return <div ref={root} className={`note-document${code ? ' note-document-code' : ''}`} data-note-id={initial.id}>
     {(recovery || needsReview) && <div className="note-notice" role="alert">
       {recovery ? '기기에 저장된 입력이 있습니다. 서버본과 초안을 확인한 뒤 선택하세요.' : '다른 창의 변경을 확인해야 합니다. 자동 저장을 멈췄습니다.'}
@@ -185,36 +211,13 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
       <input aria-label="노트 제목" value={note.title} disabled={!!recovery || needsReview} autoFocus={initial.title === '제목 없음'} onFocus={event => { if (event.target.value === '제목 없음') event.target.select(); }}
         onChange={e => change({ ...noteRef.current, title: e.target.value })}
         onCompositionEnd={e => change({ ...noteRef.current, title: e.currentTarget.value })} />
-      <span role="status" data-testid="note-save-status" title={status}><span className="note-save-icon" aria-hidden="true">{/실패|충돌|확인 필요|중지/.test(status) ? <CircleAlert size={16} /> : /중|변경/.test(status) ? <LoaderCircle size={16} /> : <Check size={16} />}</span><span className="note-save-text">{status}</span></span>
+      <span className="note-save-status" role="status" data-testid="note-save-status" data-warning={saveWarning} title={status}>
+        <SaveIcon size={16} aria-hidden="true" /><span className="sr-only">{status}</span>
+      </span>
+      {markdown && <WorkspaceActionMenu label="보기 설정" triggerClassName="note-heading-action" icon={<SlidersHorizontal size={17} aria-hidden="true" />} actions={viewActions} />}
+      <WorkspaceActionMenu label="노트 세부 설정" triggerClassName="note-heading-action" icon={<MoreVertical size={18} aria-hidden="true" />}
+        description={status} actions={settingsActions} />
     </div>
-    <div className="note-document-tools" onKeyDown={event => {
-      if (event.key !== 'Escape') return;
-      const menu = event.currentTarget.querySelector<HTMLDetailsElement>('details[open]');
-      if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); }
-    }}>
-      {markdown && <>
-        <button aria-label="편집" title="편집" aria-pressed={mode !== 'preview'} onClick={() => setMode('edit')}><Pencil size={18} /></button>
-        <button aria-label="미리보기" title="미리보기" aria-pressed={mode === 'preview'} onClick={() => { setMode('preview'); setToolsOpen(false); }}><Eye size={18} /></button>
-        {mode !== 'preview' && <button aria-label="편집 도구" title="편집 도구" aria-expanded={toolsOpen} aria-controls="note-input-tools" onClick={() => setToolsOpen(value => !value)}><SlidersHorizontal size={18} /></button>}
-      </>}
-      <details className="note-settings-menu"><summary aria-label="노트 세부 설정" title="노트 세부 설정"><MoreVertical size={19} /></summary><div onClick={event => { if ((event.target as Element).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-        {code && <button onClick={() => downloadCodeNote(noteFileName(note), code)}><Download size={16} />파일 내보내기</button>}
-        {(markdown || code) && <>
-          {markdown && <button onClick={() => downloadNote(`${note.title.replace(/\.md$/i, '') || 'note'}.md`, markdown.markdown)}><Download size={16} />.md 내보내기</button>}
-          <button disabled={!!recovery || needsReview} onClick={() => queue.retry()}><RefreshCw size={16} />저장 다시 시도</button>
-          <button onClick={() => { if (!queue.hasPending || window.confirm('미저장 입력이 있습니다. 저장 실패가 있다면 먼저 파일로 내보내세요. 서버본과 기기 초안을 다시 확인할까요?')) reload(); }}>서버본·초안 확인</button>
-        </>}
-        {legacy && <>
-          <button aria-expanded={original} onClick={() => setOriginal(value => !value)}>원본 보기</button>
-          <button onClick={() => downloadNote(`${note.title}-original.json`, JSON.stringify(legacy, null, 2), 'application/json')}>원본 JSON 내보내기</button>
-        </>}
-      </div></details>
-    </div>
-    {markdown && mode !== 'preview' && toolsOpen && <div id="note-input-tools" className="note-input-tools" role="group" aria-label="Markdown 입력 방식">
-      <button aria-label="실시간 편집" title="실시간 편집" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}><Pencil size={17} /><span>실시간</span></button>
-      <button aria-label="원문" title="Markdown 원문" aria-pressed={mode === 'source'} onClick={() => setMode('source')}><Code size={17} /><span>원문</span></button>
-      <button aria-label="나란히" title="원문과 미리보기 나란히" aria-pressed={mode === 'split'} onClick={() => setMode('split')}><Columns2 size={17} /><span>나란히</span></button>
-    </div>}
     <NoteInteraction code={!!code} disabled={!!recovery || needsReview} editorTools={editorTools}
       onEdit={() => { if (markdown && mode === 'preview') setMode('edit'); }}>
     {code && <Suspense fallback={<p role="status">코드 편집기 준비 중…</p>}>

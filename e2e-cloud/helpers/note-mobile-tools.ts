@@ -1,3 +1,4 @@
+import { selectNoteView } from './markdown';
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createCloudActor, stagingApi as api, stagingWeb as web } from './accounts';
@@ -89,9 +90,8 @@ export function registerNoteMobileTools(engine: 'chromium' | 'webkit') {
         }, actor.user);
         await page.goto(web + '/blog/' + id);
         if (format === 'source') {
-          await page.getByRole('button', { name: '편집 도구', exact: true }).click();
-          await page.getByRole('button', { name: '원문', exact: true }).click();
-        } else if (format === 'preview') await page.getByRole('button', { name: '미리보기', exact: true }).click();
+          await selectNoteView(page, '원문');
+        } else if (format === 'preview') await selectNoteView(page, '미리보기');
         const target = format === 'code' ? page.getByRole('textbox', { name: '코드 편집기', exact: true })
           : format === 'source' ? page.getByRole('textbox', { name: 'Markdown 본문', exact: true })
           : page.locator(format === 'live' ? '.note-live-content' : '.note-markdown');

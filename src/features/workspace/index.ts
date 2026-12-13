@@ -2,3 +2,8 @@ export { workspaceFiles, workspaceFileKey, type WorkspaceFile } from './model/fi
 
 export {getSharedFolders,createSharedFolder,updateSharedFolder,deleteSharedFolder,moveSharedMember,type SharedFolder} from './model/folders';
 export {default as SharedFolderTree} from './ui/SharedFolderTree';
+export { unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type WorkspaceFolder } from './model/unifiedFolders';
+export { useWorkspaceTabs, useWorkspaceTabTitle, type WorkspaceCreationKind } from './model/tabs';
+export { WorkspaceTabsProvider } from './ui/WorkspaceTabsProvider';
+export { default as WorkspaceTabBar } from './ui/WorkspaceTabBar';
+export { default as WorkspaceActionMenu, type WorkspaceMenuAction } from './ui/WorkspaceActionMenu';

@@ -1,6 +1,7 @@
+import { clickWorkspaceAction } from './workspace-actions';
 import { expect, test, type Page } from '@playwright/test';
 import { createCloudActor, stagingApi as api, stagingWeb as web } from './accounts';
-import { markdownSource, noteSettings } from './markdown';
+import { markdownSource, noteSettings, openNoteView, selectNoteView } from './markdown';
 
 export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit') {
   test.describe(`note creation, editing and math ${engine} ${width}`, () => {
@@ -38,7 +39,7 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
     });
     async function create(page: Page) {
       const previous = page.url();
-      await page.getByRole('button', { name: '새 노트', exact: true }).first().click();
+      await clickWorkspaceAction(page, '새 노트');
       await expect(page).toHaveURL(url => /\/blog\/[a-z0-9-]+$/.test(url.pathname) && url.href !== previous);
       ids.push(page.url().split('/').at(-1)!);
       const editor = page.getByRole('textbox', { name: '노트 편집', exact: true });
@@ -56,17 +57,16 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
       await expect(page.getByRole('toolbar', { name: 'Markdown 서식' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '원문', exact: true })).toHaveCount(0);
       await expect(page.getByText('Markdown을 입력하면 바로 서식이 적용됩니다.', { exact: true })).toHaveCount(0);
-      await page.getByRole('button', { name: '편집 도구', exact: true }).click();
+      await selectNoteView(page, '편집 도구');
       await expect(page.getByRole('toolbar', { name: 'Markdown 서식' })).toBeVisible();
-      await expect(page.getByRole('button', { name: '원문', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: '미리보기', exact: true }).click();
-      await expect(page.getByRole('button', { name: '편집 도구', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Markdown 입력 방식' })).toHaveCount(0);
-      await page.getByRole('button', { name: '편집', exact: true }).click();
+      await expect((await openNoteView(page)).getByRole('button', { name: '원문', exact: true })).toBeVisible();
+      await selectNoteView(page, '미리보기');
+      await expect((await openNoteView(page)).getByRole('button', { name: '편집 도구', exact: true })).toHaveCount(0);
+      await selectNoteView(page, '실시간 편집');
       await noteSettings(page); await expect(page.getByRole('button', { name: '.md 내보내기', exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: '.md 내보내기', exact: true })).toBeHidden();
-      const buttons = await page.locator('.note-topbar button,.note-document-tools>button,.note-document-tools summary').evaluateAll(nodes => nodes.map(node => ({ name: node.getAttribute('aria-label'), text: node.textContent?.trim(), w: node.getBoundingClientRect().width, h: node.getBoundingClientRect().height })));
+      const buttons = await page.locator('.note-topbar > button,.note-document-heading > button').evaluateAll(nodes => nodes.map(node => ({ name: node.getAttribute('aria-label'), text: node.textContent?.trim(), w: node.getBoundingClientRect().width, h: node.getBoundingClientRect().height })));
       expect(buttons.length).toBeGreaterThan(4);
       for (const button of buttons) { expect(button.name).toBeTruthy(); expect(button.text).toBe(''); expect(button.w).toBeGreaterThanOrEqual(44); expect(button.h).toBeGreaterThanOrEqual(44); }
       const first = ids[0]; await create(page); expect(ids[1]).not.toBe(first);
@@ -118,7 +118,7 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
       const suggestions = page.getByRole('group', { name: 'LaTeX 명령어 추천', exact: true }); await expect(suggestions).toContainText('\\frac');
       await editor.press('Tab'); await editor.pressSequentially('a'); await editor.press('ArrowRight'); await editor.press('ArrowRight'); await editor.pressSequentially('b'); await editor.press('ArrowRight'); await editor.pressSequentially(' $');
       await expect.poll(() => editor.locator('[data-type=inline-math]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-latex')))).toContain('\\frac{a}{b}');
-      await page.getByRole('button', { name: '편집 도구', exact: true }).click(); await page.getByRole('button', { name: '수식 추가', exact: true }).click();
+      await selectNoteView(page, '편집 도구'); await page.getByRole('button', { name: '수식 추가', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '수식 편집' }); await dialog.getByLabel('LaTeX 수식', { exact: true }).fill('\\sq');
       await dialog.getByRole('button', { name: /\\sqrt/ }).click(); await expect(dialog.getByLabel('LaTeX 수식', { exact: true })).toHaveValue('\\sqrt{}');
       await dialog.getByLabel('LaTeX 수식', { exact: true }).fill('\\sqrt{4}'); await dialog.getByRole('button', { name: '수식 적용', exact: true }).click();
@@ -129,7 +129,7 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
       await expect.poll(() => editor.locator('[data-type=inline-math]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-latex')))).toEqual(['x^2', '\\frac{a}{b}', '\\sqrt{4}']);
       const source = await markdownSource(page); await expect(source).toHaveValue(/\$\$\nx = 1\ny = 2\n\$\$/);
       await expect(source).toHaveValue(/Pair: \$\\frac\{a\}\{b\}\$ \$\\sqrt\{4\}\$ tail/);
-      await page.getByRole('button', { name: '미리보기', exact: true }).click(); await expect(page.getByTestId('markdown-preview').locator('.katex-display')).toBeVisible();
+      await selectNoteView(page, '미리보기'); await expect(page.getByTestId('markdown-preview').locator('.katex-display')).toBeVisible();
       await expect(page.getByTestId('markdown-preview').locator('.katex')).toHaveCount(4);
       await expect(page.getByTestId('markdown-preview').locator('.katex-error')).toHaveCount(0);
       await expect(page.getByTestId('markdown-preview')).toContainText('Pair:'); await expect(page.getByTestId('markdown-preview')).toContainText('tail');

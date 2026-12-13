@@ -1,5 +1,5 @@
 .note-interaction { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 300px; }
-.note-view-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; padding: 5px 10px; background: var(--workspace-sidebar); border-bottom: 1px solid var(--workspace-border); }
+.note-view-tools { display: flex; gap: 2px; align-items: center; padding: 2px 4px; overflow-x: auto; scrollbar-width: none; background: var(--workspace-sidebar); border-bottom: 1px solid var(--workspace-border); }
 .note-view-tools button { min-height: 40px; min-width: 40px; font-size: 12px; }
 .note-view-tools [aria-pressed=true] { background: var(--workspace-selected); }
 .note-viewport { flex: 1; min-height: 260px; height: 64dvh; overflow: auto; overscroll-behavior: contain; touch-action: none; position: relative; -webkit-touch-callout: none; }

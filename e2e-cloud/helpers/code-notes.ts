@@ -1,3 +1,4 @@
+import { clickWorkspaceAction } from './workspace-actions';
 import {test, expect, type Page, type APIRequestContext} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {createCloudActor, stagingApi as api, stagingWeb as web} from './accounts';
@@ -35,7 +36,7 @@ async function actorPage(page: Page, request: APIRequestContext) {
   const actor = await createCloudActor(request);
   await page.context().addCookies([{name:'__Host-flownote_session',value:actor.token,url:web,secure:true,httpOnly:true,sameSite:'Strict'}]);
   await page.addInitScript(user=>localStorage.setItem('flownote_auth_user',JSON.stringify(user)),actor.user);
-  await page.goto('/blog'); await page.getByRole('button',{name:'코드 파일 가져오기',exact:true}).waitFor();
+  await page.goto('/blog'); await page.getByTestId('canvas-explorer').waitFor();
   return actor;
 }
 async function cleanup(request: APIRequestContext, token: string, ids: string[]) {
@@ -84,7 +85,7 @@ export function registerCodeNotes(engine: string) {
     try {
       await page.goto('/canvas');
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
-      await page.getByRole('button',{name:'새 코드 파일',exact:true}).click();
+      await clickWorkspaceAction(page, '새 코드 파일');
       const dialog=page.getByRole('dialog',{name:'새 코드 파일',exact:true});
       await dialog.getByLabel('파일 이름',{exact:true}).fill('new-code.json');await dialog.getByRole('button',{name:'만들기',exact:true}).click();
       await expect(editor(page)).toBeVisible();const id=new URL(page.url()).pathname.split('/').at(-1)!;ids.push(id);

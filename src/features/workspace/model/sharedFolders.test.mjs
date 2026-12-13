@@ -31,6 +31,33 @@ test('old device snapshots and pending plans gain the additive shared collection
 });
 
 import {reconcileWorkspace,buildDeviceSyncPlan} from '../../../shared/lib/deviceSyncModel.ts';
+test('promoting a legacy folder preserves its name, category and original members on retry', () => {
+  const state = createDeviceWorkspace();
+  state.notes.push({ id: 'note-a' });
+  state.canvases.push({ id: 'canvas-a' }, { id: 'canvas-b' });
+  state.noteFolders.push({ id: 'same-id', name: 'Course', category: 'Math', note_ids: ['note-a'] });
+  state.canvasFolders.push({ id: 'same-id', name: 'Course', category: 'Math', canvas_ids: ['canvas-b'] });
+  const before = structuredClone(state);
+  const payload = { id: 'device-promoted', legacy_id: 'same-id', legacy_kind: 'note', canvas_ids: ['canvas-a'] };
+  assert.throws(() => handleDeviceRequest(state, 'POST', '/api/canvas/workspace-folders', { ...payload, canvas_ids: ['missing'] }));
+  assert.deepEqual(state, before);
+
+  const result = handleDeviceRequest(state, 'POST', '/api/canvas/workspace-folders', payload);
+  assert.equal(result.name, 'Course');
+  assert.equal(result.category, 'Math');
+  assert.deepEqual(result.note_ids, ['note-a']);
+  assert.deepEqual(result.canvas_ids, ['canvas-a']);
+  assert.equal(state.noteFolders.length, 0);
+  assert.deepEqual(state.canvasFolders, before.canvasFolders);
+  assert.deepEqual(handleDeviceRequest(state, 'POST', '/api/canvas/workspace-folders', payload), result);
+
+  delete before.sync;
+  state.sync.base = before;
+  const plan = buildDeviceSyncPlan(state, before, 'promotion', () => 'cloud-promoted');
+  const restore = plan.operations.findIndex(operation => operation.collection === 'workspaceFolders' && operation.action === 'upsert');
+  const retire = plan.operations.findIndex(operation => operation.collection === 'noteFolders' && operation.action === 'delete');
+  assert.ok(restore >= 0 && retire > restore);
+});
 test('concurrent moves never duplicate a shared member and preserve the alternative as recovery',()=>{
  const base=createDeviceWorkspace();base.notes=[{id:'n'}];base.workspaceFolders=['a','b','c'].map(id=>({id,name:id,category:'',note_ids:id==='a'?['n']:[],canvas_ids:[],revision:1}));
  const local=structuredClone(base),remote=structuredClone(base);local.workspaceFolders[0].note_ids=[];local.workspaceFolders[1].note_ids=['n'];remote.workspaceFolders[0].note_ids=[];remote.workspaceFolders[2].note_ids=['n'];

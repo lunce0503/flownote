@@ -15,6 +15,11 @@ async function request<T>(method: string, path: string, data?: unknown): Promise
 }
 export const getSharedFolders=()=>request<unknown>('GET','').then(parseSharedFolders);
 export const createSharedFolder=(name:string,category:string,id=newWorkspaceId())=>request<SharedFolder>('POST','',{id,name,category}).then(parseSharedFolder);
+export const promoteSharedFolder = (id: string, source: { kind: 'note' | 'canvas'; id: string }, kind: 'note' | 'canvas', member: string) =>
+  request<unknown>('POST', '', {
+    id, legacy_kind: source.kind, legacy_id: source.id,
+    note_ids: kind === 'note' ? [member] : [], canvas_ids: kind === 'canvas' ? [member] : [],
+  }).then(parseSharedFolder);
 export const updateSharedFolder=(f:SharedFolder,name:string,category:string)=>request<SharedFolder>('PATCH','/'+f.id,{name,category,revision:f.revision}).then(parseSharedFolder);
 export const deleteSharedFolder=(f:SharedFolder)=>request<SharedFolder>('DELETE','/'+f.id,{revision:f.revision}).then(parseSharedFolder);
 export async function moveSharedMember(f:SharedFolder,kind:'note'|'canvas',id:string,remove=false){

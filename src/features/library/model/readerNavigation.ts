@@ -31,5 +31,5 @@ export function swipePageDirection({ dx, dy, duration, contacts, zoom, selected 
   dx: number; dy: number; duration: number; contacts: number; zoom: number; selected: boolean;
 }) {
   if (contacts !== 1 || zoom > 1 || selected || duration > 500 || duration < 30 || Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * .6) return 0;
-  return dx < 0 ? 1 : -1;
+  return dx < 0 ? -1 : 1;
 }

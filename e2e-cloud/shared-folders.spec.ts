@@ -1,3 +1,4 @@
+import { clickWorkspaceAction } from './helpers/workspace-actions';
 import {test,expect,type APIRequestContext,type Browser,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 const api='https://flownote-api-staging.up.railway.app',web='https://flownote-react-staging.vercel.app',path='/api/canvas/workspace-folders';
@@ -60,21 +61,57 @@ test('legacy and shared moves serialize before row locks, keep one membership, a
  }finally{expect([200,204]).toContain((await request.delete(api+'/api/canvas/folders/'+legacy,{headers:headers(a)})).status());await cleanup(request,a);}
 });
 
+test('a mixed-folder move preserves legacy members and leaves the other same-name folder intact', async ({ request }) => {
+  const a = await actor(request);
+  const item = await seed(request, a);
+  const legacy = randomUUID();
+  const target = randomUUID();
+  const label = { name: 'Same legacy label', category: 'Term 1' };
+  const notes = api + '/api/note-folders';
+  const canvases = api + '/api/canvas/folders';
+  const settings = { headers: headers(a) };
+  try {
+    expect((await request.post(notes, { ...settings, data: { ...label, id: legacy, note_ids: [item] } })).ok()).toBe(true);
+    expect((await request.post(canvases, { ...settings, data: { ...label, id: legacy, canvas_ids: [item] } })).ok()).toBe(true);
+    const move = { id: target, legacy_id: legacy, legacy_kind: 'note', canvas_ids: [item] };
+
+    const invalid = await request.post(api + path, { ...settings, data: { ...move, canvas_ids: [randomUUID()] } });
+    expect(invalid.status()).toBe(404);
+    expect((await (await request.get(notes, settings)).json()).find((item: Folder) => item.id === legacy).note_ids).toEqual([item]);
+
+    const result = await request.post(api + path, { ...settings, data: move });
+    expect(result.ok()).toBe(true);
+    const shared = await result.json();
+    expect(shared).toMatchObject({ ...label, id: target, note_ids: [item], canvas_ids: [item] });
+    const retried = await request.post(api + path, { ...settings, data: move });
+    expect(retried.ok()).toBe(true);
+    expect(await retried.json()).toEqual(shared);
+
+    expect((await (await request.get(notes, settings)).json()).some((item: Folder) => item.id === legacy)).toBe(false);
+    expect((await (await request.get(canvases, settings)).json()).find((item: Folder) => item.id === legacy))
+      .toMatchObject({ ...label, canvasIds: [] });
+  } finally {
+    await request.delete(notes + '/' + legacy, settings);
+    await request.delete(canvases + '/' + legacy, settings);
+    await cleanup(request, a);
+  }
+});
+
 for(const width of [390,1440])test(`common folders support both file kinds, new creation, category edit in note detail and another device at ${width}px`,async({browser,request})=>{
  test.setTimeout(120000);const a=await actor(request),id=await seed(request,a),ctx=await login(browser,a,width),other=await login(browser,a,820);const p=await ctx.newPage();
  try{
-  await p.goto(web+'/canvas');await p.getByRole('button',{name:'새 폴더',exact:true}).click();await p.getByLabel('폴더 이름',{exact:true}).fill('Mixed materials');await p.getByLabel('폴더 카테고리',{exact:true}).fill('Term 1');
+  await p.goto(web+'/canvas');await clickWorkspaceAction(p, '새 폴더');await p.getByLabel('폴더 이름',{exact:true}).fill('Mixed materials');await p.getByLabel('폴더 카테고리',{exact:true}).fill('Term 1');
   const created=p.waitForResponse(r=>r.url().endsWith(path)&&r.request().method()==='POST');await p.getByRole('button',{name:'폴더 만들기',exact:true}).click();const f:Folder=await(await created).json();
   await showTree(p);await p.getByRole('button',{name:'모든 파일',exact:true}).click();await p.getByLabel('Shared note 이동',{exact:true}).selectOption('shared:'+f.id);await expect.poll(async()=>(await get(request,a,f.id)).note_ids).toContain(id);
   await p.getByLabel('Shared canvas 이동',{exact:true}).selectOption('shared:'+f.id);await expect.poll(async()=>(await get(request,a,f.id)).canvas_ids).toContain(id);
   await showTree(p);await p.locator(`[data-folder="shared:${f.id}"]`).click();const table=p.getByRole('table',{name:'Mixed materials 파일'});await expect(table).toContainText('Shared note');await expect(table).toContainText('Shared canvas');
-  const before=p.url();await p.getByRole('button',{name:'새 노트',exact:true}).click();await expect(p).toHaveURL(u=>/\/blog\/.+/.test(u.pathname)&&u.href!==before);const newNote=p.url().split('/').at(-1)!;await expect.poll(async()=>(await get(request,a,f.id)).note_ids).toContain(newNote);
+  const before=p.url();await clickWorkspaceAction(p, '새 노트');await expect(p).toHaveURL(u=>/\/blog\/.+/.test(u.pathname)&&u.href!==before);const newNote=p.url().split('/').at(-1)!;await expect.poll(async()=>(await get(request,a,f.id)).note_ids).toContain(newNote);
   await showTree(p);await p.getByLabel('Mixed materials 폴더 동작',{exact:true}).click();await p.getByRole('button',{name:'이름·카테고리 변경',exact:true}).click();await p.getByLabel('폴더 카테고리',{exact:true}).fill('Linear algebra');await p.getByLabel('폴더 이름',{exact:true}).fill('Shared revised');await p.getByRole('button',{name:'폴더 저장',exact:true}).click();await expect.poll(async()=>(await get(request,a,f.id)).category).toBe('Linear algebra');
   const p2=await other.newPage();await p2.goto(web+'/canvas');await showTree(p2);await expect(p2.locator(`[data-folder="shared:${f.id}"]`)).toContainText('Shared revised');await p2.locator(`[data-folder="shared:${f.id}"]`).click();await expect(p2.getByRole('table',{name:'Shared revised 파일'})).toContainText('Shared note');await expect(p2.getByRole('table',{name:'Shared revised 파일'})).toContainText('Shared canvas');
   expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await p.screenshot({path:test.info().outputPath('common-folder-note-'+width+'.png'),fullPage:true});
   await p.getByLabel('Shared revised 폴더 동작',{exact:true}).click();p.once('dialog',d=>d.accept());await p.getByRole('button',{name:'폴더만 삭제 (자료 유지)',exact:true}).click();
   await expect.poll(async()=>(await request.get(api+path+'/'+f.id,{headers:headers(a)})).status()).toBe(404);
-  await p2.getByRole('button',{name:'목록 새로고침',exact:true}).click();await expect(p2.getByRole('status').filter({hasText:'선택한 공통 폴더를 찾을 수 없습니다.'})).toBeVisible();await expect(p2.locator('[role="row"][data-file-kind]')).toHaveCount(0);
+  await p2.getByRole('button',{name:'목록 새로고침',exact:true}).click();await expect(p2.getByRole('status').filter({hasText:'선택한 폴더를 찾을 수 없습니다.'})).toBeVisible();await expect(p2.locator('[role="row"][data-file-kind]')).toHaveCount(0);
   await p2.getByRole('button',{name:'미분류',exact:true}).click();await expect(p2.getByRole('table',{name:'미분류 파일'})).toContainText('Shared note');await expect(p2.getByRole('table',{name:'미분류 파일'})).toContainText('Shared canvas');expect((await request.get(api+'/api/notes/'+id,{headers:headers(a)})).ok()).toBe(true);
 
  }finally{await ctx.close();await other.close();await cleanup(request,a);}
@@ -87,7 +124,7 @@ test('OFF edits common folders and both memberships without traffic, ON persists
   const outgoing:string[]=[];const listen=(r:{url:()=>string})=>{if(/\/web-api\/|\.railway\.app/.test(r.url()))outgoing.push(r.url())};p.on('request',listen);
   await p.goto(web+'/canvas');await showTree(p);await p.locator(`[data-folder="shared:${f.id}"]`).click();await p.getByLabel('현재 폴더 동작',{exact:true}).click();await p.getByRole('button',{name:'폴더 이름·카테고리 변경',exact:true}).click();await p.getByLabel('폴더 이름',{exact:true}).fill('Offline shared');await p.getByLabel('폴더 카테고리',{exact:true}).fill('Offline category');await p.getByRole('button',{name:'폴더 저장',exact:true}).click();
   await expect(p.getByRole('heading',{name:'Offline shared',exact:true})).toBeVisible();await p.reload();await showTree(p);await expect(p.locator(`[data-folder="shared:${f.id}"]`)).toContainText('Offline shared');
-  await p.getByRole('button',{name:'새 폴더',exact:true}).click();await p.getByLabel('폴더 이름',{exact:true}).fill('Offline destination');await p.getByLabel('폴더 카테고리',{exact:true}).fill('Local category');await p.getByRole('button',{name:'폴더 만들기',exact:true}).click();
+  await clickWorkspaceAction(p, '새 폴더');await p.getByLabel('폴더 이름',{exact:true}).fill('Offline destination');await p.getByLabel('폴더 카테고리',{exact:true}).fill('Local category');await p.getByRole('button',{name:'폴더 만들기',exact:true}).click();
   await showTree(p);const local=p.locator('[data-folder^="shared:device-"]').filter({hasText:'Offline destination'});await expect(local).toBeVisible();const key=(await local.getAttribute('data-folder'))!;
   await p.getByRole('button',{name:'모든 파일',exact:true}).click();await p.getByLabel('Shared note 이동',{exact:true}).selectOption(key);await p.getByLabel('Shared canvas 이동',{exact:true}).selectOption(key);
   await p.reload();await showTree(p);await expect(p.locator(`[data-folder="${key}"]`)).toContainText('Offline destination');expect(outgoing).toEqual([]);p.off('request',listen);

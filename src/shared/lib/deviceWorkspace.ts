@@ -162,6 +162,43 @@ export function handleDeviceRequest(state: DeviceWorkspace, method: string, path
   if (resource === 'canvas' && id === 'workspace-folders') {
     const folderId=relation,kind=parts[3],member=parts[4];
     if(verb==='GET')return folderId?find(state.workspaceFolders,folderId):state.workspaceFolders;
+    if (verb === 'POST' && !folderId && body.legacy_kind !== undefined) {
+      const legacyKind = body.legacy_kind;
+      const legacyId = body.legacy_id;
+      if ((legacyKind !== 'note' && legacyKind !== 'canvas') || typeof legacyId !== 'string') missing();
+      const promotedId = idFor(body);
+      const sourceFolders = legacyKind === 'note' ? state.noteFolders : state.canvasFolders;
+      const noteIds = body.note_ids ?? [];
+      const canvasIds = body.canvas_ids ?? [];
+      const added = legacyKind === 'note' ? canvasIds : noteIds;
+      const other = legacyKind === 'note' ? noteIds : canvasIds;
+      if (!Array.isArray(added) || added.length !== 1 || typeof added[0] !== 'string' || !Array.isArray(other) || other.length) missing();
+      const memberId = (added as string[])[0];
+      const field = legacyKind === 'note' ? 'canvas_ids' : 'note_ids';
+      const source = sourceFolders.find(folder => folder.id === legacyId);
+      const existing = state.workspaceFolders.find(folder => folder.id === promotedId);
+      if (!source && existing && (existing[field] as string[]).includes(memberId)) return existing;
+      if (!source || existing) return missing();
+      find(legacyKind === 'note' ? state.canvases : state.notes, memberId);
+      const sourceField = legacyKind === 'note' ? 'note_ids' : 'canvas_ids';
+      const sourceDocs = legacyKind === 'note' ? state.notes : state.canvases;
+      for (const id of source[sourceField] as string[]) find(sourceDocs, id);
+      for (const folder of [...state.workspaceFolders, ...(legacyKind === 'note' ? state.canvasFolders : state.noteFolders)]) {
+        const members = folder[field] as string[];
+        if (!members.includes(memberId)) continue;
+        folder[field] = members.filter(id => id !== memberId);
+        if (state.workspaceFolders.includes(folder)) folder.revision = Number(folder.revision) + 1;
+      }
+      const folder = {
+        id: promotedId, name: source.name, category: source.category,
+        note_ids: legacyKind === 'note' ? source.note_ids : [memberId],
+        canvas_ids: legacyKind === 'canvas' ? source.canvas_ids : [memberId],
+        revision: 1, created_at: source.created_at, updated_at: now(),
+      };
+      sourceFolders.splice(sourceFolders.indexOf(source), 1);
+      state.workspaceFolders.push(folder);
+      return folder;
+    }
     const f=folderId?find(state.workspaceFolders,folderId):undefined;
     if(f && body.revision!==undefined && body.revision!==f.revision)throw new Error('공통 폴더 저장 충돌');
     if(kind && member && ['POST','DELETE'].includes(verb)){

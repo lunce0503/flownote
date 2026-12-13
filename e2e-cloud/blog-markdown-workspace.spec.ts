@@ -1,4 +1,4 @@
-import { markdownSource, noteSettings } from './helpers/markdown';
+import { markdownSource, noteSettings, selectNoteView } from './helpers/markdown';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -69,7 +69,7 @@ test('metadata shell does not fetch bodies/renderers; selection, preview safety 
   await page.getByRole('button', { name: 'Synthetic note 0', exact: true }).click();
   await expect((await markdownSource(page))).toHaveValue(markdown);
   expect(requested.filter(url => /\/api\/notes\/[0-9a-f-]+(?:\?|$)/.test(url)).every(url => url.includes(ids[0]))).toBeTruthy();
-  await page.getByRole('button', { name: '미리보기', exact: true }).click();
+  await selectNoteView(page, '미리보기');
   await expect(page.getByTestId('markdown-preview').getByRole('heading', { name: '한글' })).toBeVisible();
   await expect(page.getByTestId('markdown-preview').locator('table')).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { blogInjected?: boolean }).blogInjected)).toBeUndefined();

@@ -1,0 +1,31 @@
+.workspace-tab-bar {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 45px;
+  border-bottom: 1px solid var(--workspace-border);
+  background: var(--workspace-sidebar);
+  font-size: 13px;
+}
+.workspace-tab-scroll { display: flex; align-items: stretch; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; }
+.workspace-tab-scroll::-webkit-scrollbar { display: none; }
+.workspace-tab { position: relative; display: flex; flex: 0 0 auto; max-width: min(235px, 55vw); border-right: 1px solid var(--workspace-border); }
+.workspace-tab[data-active="true"] { background: var(--workspace-paper); box-shadow: inset 0 2px var(--workspace-ink); }
+.workspace-tab button, .workspace-tab-action { display: flex; gap: 7px; align-items: center; flex-shrink: 0; padding: 0 10px; }
+.workspace-tab button[role="tab"] { flex: 1 1 auto; min-width: 0; text-align: left; }
+.workspace-tab button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-tab svg, .workspace-tab-action svg { flex-shrink: 0; }
+.workspace-tab button:hover, .workspace-tab-action:hover { background: var(--workspace-subtle); }
+.workspace-tab button.workspace-tab-close { align-self: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 7px; color: var(--workspace-muted); }
+.workspace-tab-action { justify-content: center; min-width: 44px; }
+.workspace-tab-explorer { border-right: 1px solid var(--workspace-border); }
+.workspace-tab-explorer[aria-current="page"] { background: var(--workspace-paper); }
+.workspace-tabs-layout[data-device-banner="true"] { --workspace-banner-offset: 36px; }
+.workspace-tabs-layout[data-fullscreen="true"] { --workspace-fullscreen-offset: 0px; }
+.workspace-tabs-layout :is(.note-workspace, .canvas-library) { height: calc(100dvh - var(--workspace-fullscreen-offset, var(--workspace-shell-offset, 58px)) - var(--workspace-banner-offset, 0px) - 45px); }
+@media (max-width: 700px) {
+  .workspace-tab-explorer span { display: none; }
+  .workspace-tab button.workspace-tab-close { width: 40px; height: 42px; }
+}

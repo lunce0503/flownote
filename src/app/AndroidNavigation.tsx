@@ -23,7 +23,7 @@ export default function AndroidNavigation() {
   const menuRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const authPage = pathname === '/login' || pathname === '/signup';
-  const editor = /^\/canvas\/.+/.test(pathname);
+  const editor = /^\/canvas\/[^/]+$/.test(pathname);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -52,11 +52,10 @@ export default function AndroidNavigation() {
   }, [authPage, editor, isFullscreen]);
 
   if (!isAuthenticated && !authPage) return <Navigate to="/login" replace />;
-  if (authPage || isFullscreen) return null;
+  if (authPage || editor || isFullscreen) return null;
 
   return <>
-    {editor ? <Link to="/canvas" className="android-editor-library" aria-label="작업 공간으로 돌아가기"><Grid2X2 size={18} /></Link> : (
-      <nav className="android-navigation" aria-label="앱 기능">
+    <nav className="android-navigation" aria-label="앱 기능">
         {primary.map(({ path, label, icon: Icon }) => <Link key={path} to={path}
           aria-current={(path === '/' ? pathname === '/' : (pathname.startsWith(path) || (path === '/canvas' && pathname.startsWith('/blog')))) ? 'page' : undefined}>
           <Icon size={21} aria-hidden="true" /><span>{label}</span>
@@ -64,8 +63,7 @@ export default function AndroidNavigation() {
         <button ref={menuButtonRef} type="button" aria-label="전체 기능" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
           <Grid2X2 size={21} aria-hidden="true" /><span>전체</span>
         </button>
-      </nav>
-    )}
+    </nav>
     {menuOpen && <div className="android-menu-backdrop" onClick={() => setMenuOpen(false)}>
       <section ref={menuRef} className="android-menu" role="dialog" aria-modal="true" aria-labelledby="android-menu-title"
         onClick={event => event.stopPropagation()}>

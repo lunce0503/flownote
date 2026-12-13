@@ -35,6 +35,7 @@ import type { CanvasDocumentSummary, Point, TextBoxElement } from "@/entities/ca
 import { getCanvasDocuments, updateCanvasDocument } from "@/entities/canvas";
 import { useLocalStorageBoolean } from "@/shared/lib/useLocalStorageBoolean";
 import { useDocumentTitle } from "@/shared/lib/useDocumentTitle";
+import { useWorkspaceTabTitle } from '@/features/workspace';
 import { subscribeSyncEvents } from "@/shared/lib/sync";
 import { useCanvasPointerInput } from "../model/useCanvasPointerInput";
 import { useLassoActions } from "../model/useLassoActions";
@@ -383,6 +384,7 @@ const Canvas = () => {
         getCanvasTitle(canvasDocuments, selectedCanvasId)
     ), [canvasDocuments, selectedCanvasId]);
     useDocumentTitle("캔버스", selectedCanvasTitle || selectedCanvasId || "캔버스");
+    useWorkspaceTabTitle(selectedCanvasTitle);
 
     const handleRenameCanvas = useCallback(async (title: string) => {
         if (!selectedCanvasId) throw new Error("선택된 캔버스가 없습니다.");
@@ -671,7 +673,7 @@ const Canvas = () => {
     return (
         <div
             ref={canvasRootRef}
-            className="canvas-touch-root flex w-full flex-col overflow-hidden bg-stone-50 text-stone-900"
+            className="canvas-touch-root workspace-surface flex w-full flex-col overflow-hidden"
             onContextMenu={handleContextMenu}
             style={{ userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", touchAction: isPdfReaderVisible ? "auto" : "none" }}
         >

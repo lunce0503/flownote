@@ -1,19 +1,24 @@
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+export async function openNoteView(page: Page) {
+  const menu = page.getByRole('dialog', { name: '보기 설정', exact: true });
+  if (!await menu.isVisible()) await page.getByRole('button', { name: '보기 설정', exact: true }).click();
+  return menu;
+}
+
+export async function selectNoteView(page: Page, name: string) {
+  const menu = await openNoteView(page);
+  await menu.getByRole('button', { name, exact: true }).click();
+}
+
 // Raw Markdown assertions still verify exact data; live rendering has separate user-input coverage.
 export async function markdownSource(page: Page) {
   await page.waitForFunction(() => document.querySelector('.note-document')?.getAttribute('data-note-id') === location.pathname.split('/').at(-1));
-  const source = page.getByRole('button', { name: '원문', exact: true });
-  if (!await source.isVisible()) {
-    const tools = page.getByRole('button', { name: '편집 도구', exact: true });
-    if (!await tools.isVisible()) await page.getByRole('button', { name: '편집', exact: true }).click();
-    if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click();
-  }
-  await expect(source).toBeVisible();
-  if (await source.getAttribute('aria-pressed') !== 'true') await source.click();
+  if (!await page.locator('.note-editors-source').count()) await selectNoteView(page, '원문');
   return page.getByLabel('Markdown 본문');
 }
 
 export async function noteSettings(page: Page) {
-  const menu = page.locator('.note-settings-menu');
-  if (!await menu.evaluate(node => (node as HTMLDetailsElement).open)) await page.getByLabel('노트 세부 설정', { exact: true }).click();
+  const menu = page.getByRole('dialog', { name: '노트 세부 설정', exact: true });
+  if (!await menu.isVisible()) await page.getByRole('button', { name: '노트 세부 설정', exact: true }).click();
 }

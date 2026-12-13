@@ -302,17 +302,20 @@ export function buildDeviceSyncPlan(
   });
   const { workspace: desired, conflicts } = reconcileWorkspace(effectiveBase, remappedLocal, remote, syncId, createdAt);
   const operations: DeviceSyncOperation[] = [];
+  const legacyFolderDeletes: DeviceSyncOperation[] = [];
   for (const collection of operationOrder) {
     const desiredMap = new Map(desired[collection].map(item => [itemKey(collection, item), item]));
     const remoteMap = new Map(remote[collection].map(item => [itemKey(collection, item), item]));
     for (const id of [...new Set([...remoteMap.keys(), ...desiredMap.keys()])]) {
       const target = desiredMap.get(id), current = remoteMap.get(id);
       if (!target && current) {
-        operations.push({ id: `${syncId}:${collection}:${id}:delete`, collection, action: 'delete', itemId: id, remote: structuredClone(current) });
+        // Complete any shared-folder assignment before removing the original folder.
+        const queue = collection === 'noteFolders' || collection === 'canvasFolders' ? legacyFolderDeletes : operations;
+        queue.push({ id: `${syncId}:${collection}:${id}:delete`, collection, action: 'delete', itemId: id, remote: structuredClone(current) });
       } else if (target && (!current || !same(target, current))) {
         operations.push({ id: `${syncId}:${collection}:${id}:upsert`, collection, action: 'upsert', itemId: id, value: structuredClone(target), remote: current ? structuredClone(current) : undefined });
       }
     }
   }
-  return { id: syncId, createdAt, cursor: 0, idMap, desired, operations, conflicts };
+  return { id: syncId, createdAt, cursor: 0, idMap, desired, operations: [...operations, ...legacyFolderDeletes], conflicts };
 }

@@ -10,7 +10,7 @@ test('wheel momentum turns once per burst, allows a new gesture and reverses pre
  assert.equal(w.move(-110,650),-1);w.reset();assert.equal(w.move(-90,900),-1);
 });
 test('touch page flips are deliberate horizontal swipes, never long selection, zoom or pinch',()=>{
- const sample={dx:-90,dy:12,duration:220,contacts:1,zoom:1,selected:false};assert.equal(swipePageDirection(sample),1);assert.equal(swipePageDirection({...sample,dx:90}),-1);
+ const sample={dx:-90,dy:12,duration:220,contacts:1,zoom:1,selected:false};assert.equal(swipePageDirection(sample),-1);assert.equal(swipePageDirection({...sample,dx:90}),1);
  for(const patch of [{dx:10},{dy:100},{duration:700},{contacts:2},{zoom:1.5},{selected:true}])assert.equal(swipePageDirection({...sample,...patch}),0);
 });
 
