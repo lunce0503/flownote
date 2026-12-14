@@ -24,7 +24,7 @@
 .workspace-tab-explorer[aria-current="page"] { background: var(--workspace-paper); }
 .workspace-tabs-layout[data-device-banner="true"] { --workspace-banner-offset: 36px; }
 .workspace-tabs-layout[data-fullscreen="true"] { --workspace-fullscreen-offset: 0px; }
-.workspace-tabs-layout :is(.note-workspace, .canvas-library) { height: calc(100dvh - var(--workspace-fullscreen-offset, var(--workspace-shell-offset, 58px)) - var(--workspace-banner-offset, 0px) - 45px); }
+.workspace-tabs-layout :is(.note-workspace, .canvas-library, .workspace-terminal) { height: calc(100dvh - var(--workspace-fullscreen-offset, var(--workspace-shell-offset, 58px)) - var(--workspace-banner-offset, 0px) - 45px); }
 @media (max-width: 700px) {
   .workspace-tab-explorer span { display: none; }
   .workspace-tab button.workspace-tab-close { width: 40px; height: 42px; }

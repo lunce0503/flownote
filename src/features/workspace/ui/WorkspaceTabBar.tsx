@@ -1,11 +1,11 @@
-import { BookOpen, FileCode2, FileText, FolderOpen, PanelsTopLeft, Plus, X } from 'lucide-react';
+import { BookOpen, FileCode2, FileText, FolderOpen, PanelsTopLeft, Plus, Terminal, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useWorkspaceTabs, type WorkspaceCreationKind } from '../model/tabs';
+import { useWorkspaceTabs, WORKSPACE_TERMINAL_PATH, type WorkspaceCreationKind } from '../model/tabs';
 import WorkspaceActionMenu from './WorkspaceActionMenu';
 import './workspace-tabs.css';
 
-const icons = { canvas: PanelsTopLeft, note: FileText, pdf: BookOpen };
+const icons = { canvas: PanelsTopLeft, note: FileText, pdf: BookOpen, terminal: Terminal };
 const creationTypes = [
   { kind: 'note', label: '새 노트', Icon: FileText },
   { kind: 'canvas', label: '새 캔버스', Icon: PanelsTopLeft },
@@ -74,6 +74,7 @@ export default function WorkspaceTabBar() {
       actions={[
         ...creationTypes.map(({ kind, label, Icon }) => ({ label, icon: <Icon size={16} aria-hidden="true" />, run: () => create(kind) })),
         { label: '책장에서 PDF 열기', icon: <BookOpen size={16} aria-hidden="true" />, run: () => select('/library') },
+        { label: '원격 터미널', icon: <Terminal size={16} aria-hidden="true" />, run: () => select(WORKSPACE_TERMINAL_PATH) },
       ]} />
   </div>;
 }

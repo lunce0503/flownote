@@ -2,11 +2,13 @@ import { createContext, useContext, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
 export type WorkspaceCreationKind = 'note' | 'canvas' | 'code';
+export const WORKSPACE_TERMINAL_PATH = '/canvas/tools/terminal';
 
 const kinds = { canvas: 'canvas', blog: 'note', pdf: 'pdf' } as const;
-export const labels = { canvas: '캔버스', note: '노트', pdf: 'PDF' };
+export const labels = { canvas: '캔버스', note: '노트', pdf: 'PDF', terminal: '원격 터미널' };
 
-export function tabKind(path: string) {
+export function tabKind(path: string): keyof typeof labels | undefined {
+  if (path === WORKSPACE_TERMINAL_PATH) return 'terminal';
   const match = /^\/(canvas\/pdf|canvas|blog)\/[^/]+$/.exec(path);
   if (!match) return undefined;
   const route = match[1] === 'canvas/pdf' ? 'pdf' : match[1] as 'canvas' | 'blog';

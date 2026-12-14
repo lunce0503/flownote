@@ -1,0 +1,79 @@
+.workspace-terminal {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace-terminal-header { gap: 8px; padding-inline: 12px; }
+.workspace-terminal-header > svg, .workspace-terminal-action > svg { flex: none; }
+.workspace-terminal-header .workspace-bar-title { margin: 0; }
+.workspace-terminal-status { flex: none; color: var(--workspace-muted); font-size: 12px; }
+.workspace-terminal-header .workspace-terminal-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  color: var(--workspace-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.workspace-terminal-action:hover { background: var(--workspace-selected); }
+.workspace-terminal-body {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  padding: clamp(8px, 2vw, 20px);
+}
+.workspace-terminal-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 28rem;
+  margin: auto;
+  padding: 10px;
+  text-align: center;
+}
+.workspace-terminal-empty p { color: var(--workspace-muted); font-size: 14px; }
+.workspace-terminal-empty h2 { font-size: 16px; font-weight: 600; }
+.workspace-terminal-console {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-border);
+  border-radius: 8px;
+  background: #1d1c19;
+  color: #f5f1e8;
+}
+.workspace-terminal-console-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #4a4439;
+  font-size: 13px;
+  font-weight: 600;
+}
+.workspace-terminal-console pre {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  font: 13px/1.65 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace-terminal-prompt { color: #8ed1b5; }
+@media (max-width: 380px) {
+  .workspace-terminal-header { gap: 4px; padding-inline: 8px; }
+  .workspace-terminal-header .workspace-terminal-action { gap: 4px; padding-inline: 4px; font-size: 12px; }
+}

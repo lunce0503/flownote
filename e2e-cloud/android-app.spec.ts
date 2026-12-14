@@ -76,6 +76,25 @@ test('Android login persists, original header is absent, all feature routes rema
     await capablePage.getByRole('button', { name: '전체 기능', exact: true }).click();
     await expect(capablePage.getByRole('link', { name: '원격 터미널', exact: true }))
       .toHaveAttribute('href', '/__flownote_native__/remote-terminal');
+    await capablePage.getByRole('dialog', { name: '전체 기능' })
+      .getByRole('link', { name: '작업 공간', exact: true }).click();
+    const addTab = capablePage.getByRole('button', { name: '탭 추가', exact: true });
+    await addTab.click();
+    const addMenu = capablePage.getByRole('dialog', { name: '탭 추가', exact: true });
+    expect(await addMenu.evaluate(element => element.matches(':modal'))).toBe(true);
+    await addMenu.getByRole('button', { name: '원격 터미널', exact: true }).click();
+    await expect(capablePage).toHaveURL(/\/canvas\/tools\/terminal$/);
+    const terminalTab = capablePage.getByRole('tab', { name: '원격 터미널', exact: true });
+    await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+    const open = capablePage.getByRole('link', { name: 'PC 연결 열기', exact: true });
+    const nativePath = '/__flownote_native__/remote-terminal';
+    await expect(open).toHaveAttribute('href', nativePath);
+    await expect(capablePage.getByRole('button', { name: '샘플 세션 열기', exact: true })).toHaveCount(0);
+    await addTab.click();
+    await addMenu.getByRole('button', { name: '원격 터미널', exact: true }).click();
+    await expect(terminalTab).toHaveCount(1);
+    await capablePage.getByRole('button', { name: '원격 터미널 탭 닫기', exact: true }).click();
+    await expect(capablePage).toHaveURL(/\/canvas$/);
   } finally {
     await capableContext.close();
   }

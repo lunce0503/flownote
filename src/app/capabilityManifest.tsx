@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentType, type ReactElement } from 'react';
+import { WORKSPACE_TERMINAL_PATH } from '@/features/workspace';
 
 type RouteModule = { default: ComponentType };
 
@@ -23,6 +24,7 @@ const routes = {
   canvas: lazyRoute(() => import('./routers/Canvas/route.tsx')),
   canvasList: lazyRoute(() => import('./routers/Canvas/list.tsx')),
   workspacePdf: lazyRoute(() => import('../pages/LibraryPage/WorkspacePdf.tsx')),
+  workspaceTerminal: lazyRoute(() => import('../pages/WorkspaceTerminal/index.tsx')),
   planner: lazyRoute(() => import('./routers/Planner/route.tsx')),
   settings: lazyRoute(() => import('./routers/Settings/route.tsx')),
   adminCanvas: lazyRoute(() => import('./routers/AdminCanvas/route.tsx')),
@@ -92,6 +94,7 @@ export const capabilityManifest: Capability[] = [
       { path: '/canvas', element: routes.canvasList },
       { path: '/canvas/:canvasId', element: routes.canvas },
       { path: '/canvas/pdf/:bookId', element: routes.workspacePdf },
+      { path: WORKSPACE_TERMINAL_PATH, element: routes.workspaceTerminal },
     ],
   },
   {
