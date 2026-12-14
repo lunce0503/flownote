@@ -24,7 +24,7 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
       expect(response.ok()).toBe(true); const folder = await response.json();
       try {
         await page.goto(`${web}/blog`);
-        const tree = page.locator(`[role="treeitem"][data-folder="note:${folder.id}"]`);
+        const tree = page.getByRole('treeitem', { name: /^Synthetic destination(?: \d+)?$/ });
         const toggle = page.getByRole('button', { name: '탐색기 토글', exact: true });
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         await expect(tree).toBeVisible();
