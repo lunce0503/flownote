@@ -77,15 +77,34 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
     test('editing the middle of one line keeps its caret, neighbours, undo and final Korean composition', async ({ page }) => {
       await page.goto(`${web}/blog`); const editor = await create(page);
       await editor.pressSequentially('alpha beta gamma');
+      const moveToWord = async () => {
+        const caretOffset = () => editor.evaluate(element => {
+          const selection = element.ownerDocument.getSelection();
+          if (!selection?.isCollapsed || !element.contains(selection.focusNode)) return -1;
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+          range.setEnd(selection.focusNode!, selection.focusOffset);
+          return range.toString().length;
+        });
+        await editor.press('Home');
+        await expect.poll(caretOffset).toBe(0);
+        for (let offset = 1; offset <= 6; offset++) {
+          await editor.press('ArrowRight');
+          await expect.poll(caretOffset).toBe(offset);
+        }
+      };
       for (let attempt = 0; attempt < 3; attempt++) {
-        await editor.press('Home'); for (let n = 0; n < 6; n++) await editor.press('ArrowRight');
+        await moveToWord();
         await editor.pressSequentially('new '); await expect(editor).toHaveText('alpha new beta gamma');
         await editor.press('ControlOrMeta+z'); await expect(editor).toHaveText('alpha beta gamma');
         await editor.press('ControlOrMeta+Shift+z'); await expect(editor).toHaveText('alpha new beta gamma');
         if (attempt < 2) { await editor.press('ControlOrMeta+z'); await expect(editor).toHaveText('alpha beta gamma'); }
       }
-      await editor.press('Home'); for (let n = 0; n < 6; n++) await editor.press('ArrowRight');
-      for (let n = 0; n < 4; n++) await editor.press('Shift+ArrowRight');
+      await moveToWord();
+      for (let length = 1; length <= 4; length++) {
+        await editor.press('Shift+ArrowRight');
+        await expect.poll(() => editor.evaluate(() => getSelection()?.toString())).toBe('new '.slice(0, length));
+      }
       if (engine === 'chromium') {
         await editor.evaluate(node => { const counts = { ends: 0 }; Object.assign(node, { __flownoteImeCounts: counts }); node.addEventListener('compositionend', () => { counts.ends++; }); });
         const cdp = await page.context().newCDPSession(page);
