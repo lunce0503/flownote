@@ -68,7 +68,8 @@ test('canvas suggests tasks and schedules, preserves the planner, and uses share
   await expect(page.getByTestId('canvas-input-surface')).toHaveAttribute('data-ready', 'true');
   const library = page.getByTestId('canvas-library-button').filter({ visible: true });
   await expect(library).toHaveAccessibleName('작업 공간으로');
-  await expect(library).toHaveCSS('border-radius', '8px');
+  const undo = page.getByTestId('canvas-undo-button').filter({ visible: true });
+  await expect(library).toHaveCSS('border-radius', await undo.evaluate(button => getComputedStyle(button).borderRadius));
   await expect(library).toHaveCSS('background-color', 'rgb(245, 241, 232)');
   await page.getByRole('button', { name: '플래너 제안', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '캔버스 플래너 제안' });
