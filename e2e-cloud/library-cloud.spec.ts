@@ -184,7 +184,7 @@ test.describe('iPad WebKit cloud reader', () => {
       await a.getByRole('button', { name: '책 읽기', exact: true }).click();
       await expect(a.getByTestId('library-pdf-page')).toHaveAttribute('data-page', '1');
       const text = a.getByTestId('library-pdf-text'); await expect(text).toContainText('Synthetic native textbook');
-      await expect(a.getByRole('button', { name: '다음 페이지', exact:true })).toBeHidden();
+      await expect(a.getByRole('button', { name: '다음 페이지', exact: true })).toBeDisabled();
       // Native browser mouse drag across actual PDF glyphs; no selection event or range is installed.
       const bounds = await text.evaluate(layer => {
         const node = Array.from(layer.querySelectorAll('span')).find(span => span.textContent?.includes('textbook'))?.firstChild;
@@ -218,7 +218,7 @@ test.describe('iPad WebKit cloud reader', () => {
       await expect(b.getByRole('region', { name: '저장한 단어장' })).toContainText('textbook');
       await b.getByRole('button', { name: '대화상자 닫기' }).click();
       await showReaderTools(b);
-      await b.getByRole('button', { name: '표지로', exact: true }).click();
+      await b.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
       await b.getByRole('button', { name: '대화상자 닫기' }).click();
       await remove(request, actor, book.id);
       await b.reload(); await expect(b.getByRole('button', { name: 'Renamed cross-device book 표지 보기' })).toHaveCount(0);

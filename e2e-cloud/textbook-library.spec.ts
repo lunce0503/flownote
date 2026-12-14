@@ -67,11 +67,14 @@ test('stores a textbook, opens its cover first, resumes pages and bookmarks, and
   await page.getByRole('button', { name: '읽기 계속', exact: true }).click();
   await expect(page.getByRole('status', {name:'현재 읽기 위치'})).toContainText('저장됨');
   await page.reload();
-  await page.getByRole('button', { name: `${title} 표지 보기` }).click();
-  await page.getByRole('button', { name: '2쪽부터 이어 읽기' }).click();
+  await expect(page.getByRole('tab', { name: title, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(canvas).toHaveAttribute('data-page', '2');
+  await page.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
+  await expect(cover).toBeVisible();
+  await cover.getByRole('button', { name: '2쪽부터 이어 읽기' }).click();
   await expect(canvas).toHaveAttribute('data-page', '2');
   await showReaderTools(page);
-  await page.getByRole('button', { name: '표지로', exact:true }).click();
+  await page.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
   await page.getByRole('dialog').getByLabel('분야 / 칸막이').fill('응용수학');
   await page.getByRole('button', { name: '제목·분야 저장' }).click();
   await expect(page.getByRole('dialog').getByText('응용수학', { exact: true })).toBeVisible();
