@@ -43,7 +43,7 @@ export default function AndroidUpdateSettings() {
         </div>
         <p role="status" className="my-2 break-words text-sm text-stone-600">{state.status}</p>
         <a href="/__flownote_native__/updates"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-sm font-bold text-white">
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2">
           <History size={18} aria-hidden="true" />업데이트 확인·설치·이력
         </a>
       </> : <>

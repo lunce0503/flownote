@@ -1,47 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { LibraryIcon, PlannerIcon, WorkspaceIcon } from '@/shared/ui/featureIcons';
-import { Grid2X2, House, Settings, Terminal, X } from 'lucide-react';
+import { Bot, CalendarDays, Grid2X2, House, Library, Terminal, X } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { useFullscreen } from '@/shared/lib/useFullscreen';
-import { hasNativeTerminal, isDesktopApp, NATIVE_TERMINAL_PATH } from '@/shared/lib/androidApp';
+import { hasNativeTerminal, NATIVE_TERMINAL_PATH } from '@/shared/lib/androidApp';
 import { capabilityManifest } from './capabilityManifest';
 import './android-app.css';
 
-const desktopSidebarQuery = '(min-width: 1000px)';
-
 const primary = [
   { path: '/', label: '홈', icon: House },
-  { path: '/canvas', label: '작업 공간', icon: WorkspaceIcon },
-  { path: '/library', label: '책장', icon: LibraryIcon },
-  { path: '/planner', label: '플래너', icon: PlannerIcon },
+  { path: '/canvas', label: '작업 공간', icon: Grid2X2 },
+  { path: '/library', label: '책장', icon: Library },
+  { path: '/planner', label: '플래너', icon: CalendarDays },
 ];
+
 export default function AndroidNavigation() {
   const { pathname } = useLocation();
   const { isAuthenticated, logout } = useAuth();
   const { isFullscreen } = useFullscreen();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [desktopSidebar, setDesktopSidebar] = useState(() => isDesktopApp && window.matchMedia(desktopSidebarQuery).matches);
   const menuRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const authPage = pathname === '/login' || pathname === '/signup';
   const editor = /^\/canvas\/[^/]+$/.test(pathname);
-  const showNavigation = !authPage && !isFullscreen && (!editor || desktopSidebar);
 
   useEffect(() => {
-    if (!isDesktopApp) return;
-    const query = window.matchMedia(desktopSidebarQuery);
-    const update = () => {
-      setDesktopSidebar(query.matches);
-      if (editor && !query.matches) setMenuOpen(false);
-    };
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, [editor]);
-
-  useEffect(() => {
-    if (!menuOpen || !showNavigation) return;
+    if (!menuOpen) return;
     const previous = document.body.style.overflow;
     const menuButton = menuButtonRef.current;
     document.body.style.overflow = 'hidden';
@@ -60,14 +44,14 @@ export default function AndroidNavigation() {
       window.removeEventListener('keydown', close);
       menuButton?.focus();
     };
-  }, [menuOpen, showNavigation]);
+  }, [menuOpen]);
 
   useEffect(() => {
-    document.documentElement.dataset.appNavigation = showNavigation ? 'visible' : 'hidden';
-  }, [showNavigation]);
+    document.documentElement.dataset.appNavigation = !authPage && !editor && !isFullscreen ? 'visible' : 'hidden';
+  }, [authPage, editor, isFullscreen]);
 
   if (!isAuthenticated && !authPage) return <Navigate to="/login" replace />;
-  if (!showNavigation) return null;
+  if (authPage || editor || isFullscreen) return null;
 
   return <>
     <nav className="android-navigation" aria-label="앱 기능">
@@ -86,11 +70,10 @@ export default function AndroidNavigation() {
           <button autoFocus data-android-menu-close type="button" aria-label="전체 기능 닫기" onClick={() => setMenuOpen(false)}><X size={22} /></button>
         </div>
         <div className="android-menu-grid">
-          {capabilityManifest.filter(item => item.enabled && item.nav).map(item => {
+          {capabilityManifest.filter(item => item.enabled && item.id !== 'auth' && item.id !== 'home' && item.id !== 'blog').map(item => {
             const path = item.routes.find(route => route.path && !route.path.includes(':'))?.path;
-            const Icon = primary.find(entry => entry.path === path)?.icon ?? (item.id === 'settings' ? Settings : Grid2X2);
-            return path ? <Link key={item.id} to={path} aria-current={pathname === path ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
-              <Icon size={20} aria-hidden="true" />
+            return path ? <Link key={item.id} to={path} onClick={() => setMenuOpen(false)}>
+              {item.id === 'agent' ? <Bot size={20} /> : <Grid2X2 size={20} />}
               <span>{item.label}{item.stage === 'development' && <small>개발 중</small>}</span>
             </Link> : null;
           })}

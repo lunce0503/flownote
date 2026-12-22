@@ -123,7 +123,7 @@ export const capabilityManifest: Capability[] = [
   {
     id: 'agent',
     label: 'AI 에이전트',
-    nav: false,
+    nav: true,
     enabled: true,
     protected: true,
     routes: [{ path: '/agent', element: routes.agent }],

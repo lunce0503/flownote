@@ -4,18 +4,20 @@ import {
   Menu, 
   LogIn, 
   LogOut,
+  CheckSquare, 
   BookOpen, 
+  Library,
   Users, 
   X,
   User,
   Bot,
+  Palette,
   Settings,
   Activity,
   MessageSquare,
   Ellipsis,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { LibraryIcon, PlannerIcon, WorkspaceIcon } from '@/shared/ui/featureIcons';
 import { useAuth } from "@/features/auth";
 import { ThemeModeControl } from "@/features/theme";
 
@@ -178,15 +180,15 @@ export default function Header({ isCapabilityVisible }: HeaderProps) {
   };
 
   const primaryNavLinks = [
-    { capabilityId: "canvas", name: labels.canvas, href: "/canvas", icon: <WorkspaceIcon size={22} /> },
+    { capabilityId: "canvas", name: labels.canvas, href: "/canvas", icon: <Palette size={22} /> },
     { capabilityId: "blog", name: labels.blog, href: "/blog", icon: <BookOpen size={22} /> },
-    { capabilityId: "library", name: labels.library, href: "/library", icon: <LibraryIcon size={22} /> },
+    { capabilityId: "library", name: labels.library, href: "/library", icon: <Library size={22} /> },
   ].filter((link) => isCapabilityVisible(link.capabilityId));
 
   const extraNavLinks = [
     { capabilityId: "social", name: labels.social, href: "/social", icon: <Users size={22} /> },
     { capabilityId: "agent", name: labels.agent, href: "/agent", icon: <Bot size={22} /> },
-    { capabilityId: "planner", name: labels.task, href: "/planner", icon: <PlannerIcon size={22} /> },
+    { capabilityId: "planner", name: labels.task, href: "/planner", icon: <CheckSquare size={22} /> },
     { capabilityId: "settings", name: labels.settings, href: "/settings", icon: <Settings size={22} /> },
     ...(user?.role === "ADMIN" ? [
       { capabilityId: "admin-canvas", name: labels.admin, href: "/admin/canvas", icon: <Activity size={22} /> },
@@ -197,11 +199,11 @@ export default function Header({ isCapabilityVisible }: HeaderProps) {
   const sidebarLinks = [...primaryNavLinks, ...extraNavLinks];
 
   const profileLinks = [
-    { capabilityId: "canvas", name: labels.canvas, href: "/canvas", icon: <WorkspaceIcon size={18} /> },
-    { capabilityId: "library", name: labels.library, href: "/library", icon: <LibraryIcon size={18} /> },
+    { capabilityId: "canvas", name: labels.canvas, href: "/canvas", icon: <Palette size={18} /> },
+    { capabilityId: "library", name: labels.library, href: "/library", icon: <Library size={18} /> },
     { capabilityId: "social", name: labels.social, href: "/social", icon: <Users size={18} /> },
     { capabilityId: "agent", name: labels.agent, href: "/agent", icon: <Bot size={18} /> },
-    { capabilityId: "planner", name: labels.task, href: "/planner", icon: <PlannerIcon size={18} /> },
+    { capabilityId: "planner", name: labels.task, href: "/planner", icon: <CheckSquare size={18} /> },
     { capabilityId: "settings", name: labels.settings, href: "/settings", icon: <Settings size={18} /> },
     ...(user?.role === "ADMIN" ? [
       { capabilityId: "admin-canvas", name: labels.admin, href: "/admin/canvas", icon: <Activity size={18} /> },

@@ -1,14 +1,14 @@
-import { BookOpen, FileCode2, FileText, Palette, Plus, Terminal, X } from 'lucide-react';
+import { BookOpen, FileCode2, FileText, FolderOpen, PanelsTopLeft, Plus, Terminal, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorkspaceTabs, WORKSPACE_TERMINAL_PATH, type WorkspaceCreationKind } from '../model/tabs';
 import WorkspaceActionMenu from './WorkspaceActionMenu';
 import './workspace-tabs.css';
 
-const icons = { canvas: Palette, note: FileText, pdf: BookOpen, terminal: Terminal };
+const icons = { canvas: PanelsTopLeft, note: FileText, pdf: BookOpen, terminal: Terminal };
 const creationTypes = [
   { kind: 'note', label: '새 노트', Icon: FileText },
-  { kind: 'canvas', label: '새 캔버스', Icon: Palette },
+  { kind: 'canvas', label: '새 캔버스', Icon: PanelsTopLeft },
   { kind: 'code', label: '새 코드 파일', Icon: FileCode2 },
 ] as const;
 
@@ -17,13 +17,14 @@ export default function WorkspaceTabBar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const activeButton = useRef<HTMLButtonElement>(null);
-  const tabList = useRef<HTMLDivElement>(null);
+  const explorerButton = useRef<HTMLButtonElement>(null);
   const focusNextTab = useRef(false);
   const active = workspace?.tabs.find(tab => tab.path === pathname);
+  const canvasEditor = active?.kind === 'canvas';
   useEffect(() => {
     activeButton.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (focusNextTab.current) {
-      (activeButton.current ?? tabList.current)?.focus({ preventScroll: true });
+      (activeButton.current ?? explorerButton.current)?.focus({ preventScroll: true });
       focusNextTab.current = false;
     }
   }, [pathname]);
@@ -44,7 +45,9 @@ export default function WorkspaceTabBar() {
   };
 
   return <div className="workspace-tab-bar workspace-surface">
-    <div ref={tabList} className="workspace-tab-scroll" role="tablist" tabIndex={-1} aria-label="작업 공간 탭" onKeyDown={event => {
+    {!canvasEditor && <button ref={explorerButton} type="button" className="workspace-tab-action workspace-tab-explorer" aria-label="탐색기"
+      aria-current={!active ? 'page' : undefined} onClick={() => select('/canvas')}><FolderOpen size={17} aria-hidden="true" /><span>탐색기</span></button>}
+    <div className="workspace-tab-scroll" role="tablist" aria-label="작업 공간 탭" onKeyDown={event => {
       const index = tabs.findIndex(tab => tab.path === pathname);
       if (!tabs.length || (event.target as HTMLElement).getAttribute('role') !== 'tab') return;
       const targets = { ArrowLeft: (index - 1 + tabs.length) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
