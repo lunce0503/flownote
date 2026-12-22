@@ -22,10 +22,9 @@ const paint = (page: Page) => page.evaluate(() => new Promise<void>(resolve => {
 }));
 
 const viewport = (page: Page) => page.getByTestId('canvas-input-surface').evaluate(surface => {
-  const grid = surface.parentElement?.querySelector('svg > g') as SVGGElement | null;
-  const matrix = grid?.transform.baseVal.consolidate()?.matrix;
-  if (!matrix) throw new Error('Canvas viewport transform is missing');
-  return { x: matrix.e, y: matrix.f, scale: matrix.a };
+  const { viewportX, viewportY, viewportScale } = (surface as HTMLCanvasElement).dataset;
+  if (!viewportX || !viewportY || !viewportScale) throw new Error('Canvas viewport values are missing');
+  return { x: Number(viewportX), y: Number(viewportY), scale: Number(viewportScale) };
 });
 
 const pen = async (page: Page, cdp: CDPSession,

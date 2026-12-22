@@ -1,7 +1,10 @@
-import { Monitor, Plug, Terminal, Unplug } from 'lucide-react';
+import { Monitor, Plug, Unplug } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { WorkspaceIcon } from '@/shared/ui/featureIcons';
 import { hasNativeTerminal, NATIVE_TERMINAL_PATH } from '@/shared/lib/androidApp';
 import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
+import '@/shared/styles/workspace.css';
 import './workspace-terminal.css';
 
 const preview = import.meta.env.DEV && import.meta.env.VITE_WORKSPACE_TERMINAL_PREVIEW === 'true';
@@ -13,7 +16,9 @@ export default function WorkspaceTerminal() {
 
   return <section className="workspace-terminal workspace-surface" aria-labelledby="workspace-terminal-heading">
     <header className="workspace-document-bar workspace-terminal-header">
-      <Terminal size={18} aria-hidden="true" />
+      <Link to="/canvas" className="workspace-terminal-action" aria-label="작업 공간으로" title="작업 공간으로">
+        <WorkspaceIcon size={19} aria-hidden="true" />
+      </Link>
       <h1 id="workspace-terminal-heading" className="workspace-bar-title">원격 터미널</h1>
       {preview && <span className="workspace-terminal-status" role="status">샘플 · {showSample ? '연결됨' : '연결 대기'}</span>}
       {preview ? <button type="button" className="workspace-terminal-action" onClick={() => setSampleConnected(!sampleConnected)}>

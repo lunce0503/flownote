@@ -89,7 +89,7 @@ const PlannerWidget = () => {
                 type="date"
                 value={diary.date}
                 onChange={(event) => { if (event.target.value) diary.setDate(event.target.value); }}
-                className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none focus:border-black"
+                className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none"
               />
               <button type="button" onClick={() => diary.goToDate(1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 hover:bg-neutral-50" title="다음 날">
                 <ChevronRight size={18} />

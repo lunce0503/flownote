@@ -14,19 +14,21 @@ async function request<T>(method: string, path: string, data?: unknown): Promise
  return response.data;
 }
 export const getSharedFolders=()=>request<unknown>('GET','').then(parseSharedFolders);
-export const createSharedFolder=(name:string,category:string,id=newWorkspaceId())=>request<SharedFolder>('POST','',{id,name,category}).then(parseSharedFolder);
+export const createSharedFolder=(name:string,category:string,id=newWorkspaceId(),parentId?:string|null)=>request<SharedFolder>('POST','',{id,name,category,parent_id:parentId}).then(parseSharedFolder);
+export const materializeSharedFolder = (id: string, source: { kind: 'note' | 'canvas'; id: string }, parentId?: string | null) =>
+  request<unknown>('POST', '', { id, legacy_kind: source.kind, legacy_id: source.id, parent_id: parentId }).then(parseSharedFolder);
 export const promoteSharedFolder = (id: string, source: { kind: 'note' | 'canvas'; id: string }, kind: 'note' | 'canvas', member: string) =>
   request<unknown>('POST', '', {
     id, legacy_kind: source.kind, legacy_id: source.id,
     note_ids: kind === 'note' ? [member] : [], canvas_ids: kind === 'canvas' ? [member] : [],
   }).then(parseSharedFolder);
-export const updateSharedFolder=(f:SharedFolder,name:string,category:string)=>request<SharedFolder>('PATCH','/'+f.id,{name,category,revision:f.revision}).then(parseSharedFolder);
+export const updateSharedFolder=(f:SharedFolder,name:string,category:string,parentId?:string|null)=>request<SharedFolder>('PATCH','/'+f.id,{name,category,parent_id:parentId,revision:f.revision}).then(parseSharedFolder);
 export const deleteSharedFolder=(f:SharedFolder)=>request<SharedFolder>('DELETE','/'+f.id,{revision:f.revision}).then(parseSharedFolder);
 export async function moveSharedMember(f:SharedFolder,kind:'note'|'canvas',id:string,remove=false){
  // A late socket refresh can supersede the list reload after the preceding move.
  // Read the latest membership revision; metadata changes still require a new choice.
  const current=await request<unknown>('GET','/'+f.id).then(parseSharedFolder);
- if(current.name!==f.name||current.category!==f.category)throw new Error('폴더 이름·카테고리가 변경됐습니다. 목록을 새로고침하고 이동할 폴더를 다시 선택하세요.');
+ if(current.name!==f.name||(current.parent_id??null)!==(f.parent_id??null))throw new Error('폴더 이름 또는 위치가 변경됐습니다. 목록을 새로고침하고 다시 선택하세요.');
  if(remove&&!(kind==='note'?current.note_ids:current.canvas_ids).includes(id))throw new Error('자료의 폴더 소속이 변경됐습니다. 목록을 새로고침하고 다시 선택하세요.');
  return request<SharedFolder>(remove?'DELETE':'POST',`/${f.id}/${kind==='note'?'notes':'documents'}/${id}`,{revision:current.revision}).then(parseSharedFolder);
 }

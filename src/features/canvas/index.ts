@@ -6,6 +6,8 @@ export * from "./model/canvasLibraryModel";
 export * from "./model/canvasSelectionModel";
 export * from "./model/canvasSpatialIndex";
 export * from "./model/canvasTextBoxModel";
+export * from "./model/canvasTextImport";
+export * from "./model/canvasSvg";
 export * from "./model/canvasViewportStorage";
 export * from "./model/useCanvasHistory";
 export * from "./model/useCanvasRendering";

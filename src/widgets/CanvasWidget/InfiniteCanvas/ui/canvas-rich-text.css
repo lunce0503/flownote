@@ -1,0 +1,26 @@
+.canvas-rich-text {
+  color: inherit;
+  font: 400 14px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.canvas-rich-text :where(h1, h2, h3, h4, h5, h6) {
+  margin: .65em 0 .3em;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.canvas-rich-text h1 { font-size: 1.55em; }
+.canvas-rich-text h2 { font-size: 1.3em; }
+.canvas-rich-text h3 { font-size: 1.12em; }
+.canvas-rich-text :where(p, pre, blockquote, table, ul, ol, dl) { margin-block: .45em; }
+.canvas-rich-text :where(ul, ol) { padding-inline-start: 1.5em; }
+.canvas-rich-text ul { list-style: disc; }
+.canvas-rich-text ol { list-style: decimal; }
+.canvas-rich-text blockquote { padding-inline-start: .7em; border-inline-start: 3px solid var(--workspace-border, #d6d3d1); }
+.canvas-rich-text :where(pre, code) { font: .9em/1.45 ui-monospace, monospace; background: #f2f0eb; }
+.canvas-rich-text pre { padding: .55em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-rich-text :where(td, th) { padding: .25em .5em; border: 1px solid var(--workspace-border, #d6d3d1); }
+.canvas-rich-text th { font-weight: 650; }
+.canvas-rich-text table { border-collapse: collapse; }
+.canvas-rich-link { text-decoration: underline; }

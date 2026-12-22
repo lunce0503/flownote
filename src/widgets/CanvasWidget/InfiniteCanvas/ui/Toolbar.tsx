@@ -1,12 +1,13 @@
+import { WorkspaceIcon } from '@/shared/ui/featureIcons';
 import React from 'react';
 import { BookOpen, CalendarDays } from 'lucide-react';
 import type { ToolType } from '@/entities/canvas';
 import type { CanvasLoadTrigger, CanvasSaveState } from '@/features/canvas';
-import { BringToFront, Check, ChevronDown, ClipboardPaste, Copy, Crosshair, Download, Eraser, Hand, ImagePlus, Lasso, LayoutGrid, Loader2, MoreVertical, Palette, PenLine, Pencil, RefreshCw, RotateCcw, SendToBack, Settings, Trash2, TriangleAlert, Type, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { BringToFront, Check, ChevronDown, ClipboardPaste, Copy, Download, Eraser, Hand, ImagePlus, Lasso, Loader2, MoreVertical, Palette, PenLine, Pencil, RefreshCw, RotateCcw, SendToBack, Settings, Trash2, TriangleAlert, Type, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface ToolbarProps {
   canvasTitle: string;
-  onNavigateToCanvasList: () => void;
+  onNavigateToWorkspace: () => void;
   onRenameCanvas: (title: string) => Promise<void>;
   tool: ToolType;
   setTool: (tool: ToolType) => void;
@@ -38,8 +39,6 @@ interface ToolbarProps {
   onToggleCanvasSettingsVisible: () => void;
   onOpenPlannerSuggestions: () => void;
   onOpenPdfReader: () => void;
-  zoomPercent: number;
-  viewportCenter: { x: number; y: number };
 }
 
 const PEN_COLORS = [
@@ -113,16 +112,15 @@ interface ColorSwatchButtonProps {
   selected?: boolean;
   onSelect: () => void;
   touchActivation: TouchActivation;
-  titlePrefix: string;
+  labelPrefix: string;
 }
 
-const ColorSwatchButton: React.FC<ColorSwatchButtonProps> = ({ color, selected, onSelect, touchActivation, titlePrefix }) => (
+const ColorSwatchButton: React.FC<ColorSwatchButtonProps> = ({ color, selected, onSelect, touchActivation, labelPrefix }) => (
   <button
     type="button"
     {...touchActivation(onSelect)}
     className="group inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full transition active:scale-95"
-    title={`${titlePrefix}: ${color.label}`}
-    aria-label={`${titlePrefix} ${color.label}`}
+    aria-label={`${labelPrefix} ${color.label}`}
     aria-pressed={selected}
   >
     <span
@@ -150,7 +148,7 @@ const PenColorPalette: React.FC<PenColorPaletteProps> = ({ penColor, onPenColorC
     >
       <Palette size={16} className="ml-2 mr-1 shrink-0 text-stone-500" aria-hidden="true" />
       {!isPenColorInPalette && (
-        <span className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center" title="현재 펜 색상">
+        <span className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center" aria-label="현재 펜 색상">
           <span className="h-8 w-8 rounded-full shadow-sm ring-2 ring-stone-950 ring-offset-2" style={{ backgroundColor: penColor }} />
         </span>
       )}
@@ -161,7 +159,7 @@ const PenColorPalette: React.FC<PenColorPaletteProps> = ({ penColor, onPenColorC
           selected={penColor.toLowerCase() === color.value.toLowerCase()}
           onSelect={() => onPenColorChange(color.value)}
           touchActivation={touchActivation}
-          titlePrefix="펜 색상"
+          labelPrefix="펜 색상"
         />
       ))}
     </div>
@@ -213,7 +211,6 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
         type="button"
         className={`${className} gap-2 text-left`}
         onClick={() => { setDraftTitle(canvasTitle); setError(null); setIsEditing(true); }}
-        title="캔버스 제목 편집"
         aria-label={`캔버스 제목 편집: ${canvasTitle}`}
       >
         <span className="min-w-0 flex-1 truncate">{canvasTitle}</span>
@@ -226,7 +223,6 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
     <form
       className={`${className} gap-1 px-2`}
       onSubmit={(event) => { event.preventDefault(); void saveTitle(); }}
-      title={error ?? '캔버스 제목 편집'}
     >
       <input
         className="h-8 min-w-0 flex-1 rounded-md border border-amber-400 bg-white px-2 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-300"
@@ -250,7 +246,7 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
 
 export const Toolbar: React.FC<ToolbarProps> = ({
   canvasTitle,
-  onNavigateToCanvasList,
+  onNavigateToWorkspace,
   onRenameCanvas,
   tool,
   setTool,
@@ -282,8 +278,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleCanvasSettingsVisible,
   onOpenPlannerSuggestions,
   onOpenPdfReader,
-  zoomPercent,
-  viewportCenter,
 }) => {
   const [isFileMenuOpen, setIsFileMenuOpen] = React.useState(false);
   const [isMobileToolMenuOpen, setIsMobileToolMenuOpen] = React.useState(false);
@@ -424,19 +418,18 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <div className="pointer-events-auto relative flex w-full items-center gap-2 p-1 lg:hidden">
         <button
           type="button"
-          {...touchActivation(onNavigateToCanvasList)}
+          {...touchActivation(onNavigateToWorkspace)}
           data-testid="canvas-library-button"
           className={libraryButtonClass}
           aria-label="작업 공간으로"
         >
-          <LayoutGrid size={TOOLBAR_ICON_SIZE} />
+          <WorkspaceIcon size={TOOLBAR_ICON_SIZE} />
         </button>
         <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface flex min-h-11 min-w-0 flex-1 items-center px-3 text-sm font-semibold shadow-sm" />
         <div
           data-testid="canvas-save-status"
           data-save-state={saveState.status}
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center bg-transparent text-stone-500"
-          title={saveStatusLabel}
           role="status"
           aria-label={saveStatusLabel}
           aria-live="polite"
@@ -507,14 +500,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
           <span
             data-testid="canvas-current-tool"
-            className={`${iconButtonClass} ${selectedIconButtonClass} relative gap-2`}
-            title={`현재 도구: ${activeTool.label}`}
+            className={`${iconButtonClass} ${selectedIconButtonClass} relative`}
             aria-label={`현재 도구: ${activeTool.label}`}
             role="status"
             aria-live="polite"
           >
             {activeTool.icon}
-            <span className="whitespace-nowrap text-xs font-bold">{activeTool.label}</span>
+            <span className="sr-only">{activeTool.label}</span>
             {activeTool.tool === 'pen' && (
               <span className="absolute bottom-1.5 h-2 w-2 rounded-full ring-1 ring-white/80" style={{ backgroundColor: penColor }} aria-hidden="true" />
             )}
@@ -566,9 +558,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               </button>
             );
           })}
-          <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} aria-label="이미지 또는 PDF 추가" title={assetImportMessage}>
+          <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} aria-label="이미지 또는 PDF 추가">
             {isImportingAssets ? <Loader2 size={TOOLBAR_ICON_SIZE} className="animate-spin" /> : <ImagePlus size={TOOLBAR_ICON_SIZE} />}
-            <input className="sr-only" type="file" accept="image/*,application/pdf" multiple onChange={handleMobileImageUpload} disabled={isImportingAssets} />
+            <input className="sr-only" type="file" aria-label={assetImportMessage} accept="image/*,application/pdf" multiple onChange={handleMobileImageUpload} disabled={isImportingAssets} />
           </label>
         </div>
       )}
@@ -578,16 +570,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <div className="flex min-w-max items-start gap-2">
           <button
             type="button"
-            {...touchActivation(onNavigateToCanvasList)}
+            {...touchActivation(onNavigateToWorkspace)}
             data-testid="canvas-library-button"
             className={libraryButtonClass}
-            title="캔버스 목록으로"
             aria-label="작업 공간으로"
           >
-            <LayoutGrid size={TOOLBAR_ICON_SIZE} />
+            <WorkspaceIcon size={TOOLBAR_ICON_SIZE} />
           </button>
-          <button type="button" {...touchActivation(onOpenPlannerSuggestions)} className={libraryButtonClass} aria-label="플래너 제안" title="캔버스에서 플래너 제안"><CalendarDays size={TOOLBAR_ICON_SIZE} /></button>
-          <button type="button" {...touchActivation(onOpenPdfReader)} className={libraryButtonClass} aria-label="PDF 책 읽기" title="PDF 책 읽기"><BookOpen size={TOOLBAR_ICON_SIZE} /></button>
+          <button type="button" {...touchActivation(onOpenPlannerSuggestions)} className={libraryButtonClass} aria-label="플래너 제안"><CalendarDays size={TOOLBAR_ICON_SIZE} /></button>
+          <button type="button" {...touchActivation(onOpenPdfReader)} className={libraryButtonClass} aria-label="PDF 책 읽기"><BookOpen size={TOOLBAR_ICON_SIZE} /></button>
           <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface pointer-events-auto flex min-h-11 max-w-[128px] shrink-0 items-center px-3 text-sm font-semibold shadow-sm sm:max-w-[220px] xl:max-w-xs" />
 
           <div className={floatingToolbarClass} aria-label="도구">
@@ -597,7 +588,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               data-testid="canvas-undo-button"
               disabled={!canUndo}
               className={`${iconButtonClass} ${canUndo ? '' : 'disabled:cursor-not-allowed disabled:opacity-40'}`}
-              title="되돌리기"
+              aria-label="되돌리기"
               aria-disabled={!canUndo}
             >
               <RotateCcw size={TOOLBAR_ICON_SIZE} />
@@ -610,7 +601,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   type="button"
                   {...touchActivation(() => activateTool(item.tool))}
                   className={`${iconButtonClass} relative ${selected ? selectedIconButtonClass : ''}`}
-                  title={item.label}
                   aria-label={item.label}
                   aria-pressed={selected}
                   {...(item.tool === 'pen' ? {
@@ -627,9 +617,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 </button>
               );
             })}
-            <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} title={assetImportMessage} aria-label="이미지 또는 PDF 추가">
+            <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} aria-label="이미지 또는 PDF 추가">
               {isImportingAssets ? <Loader2 size={TOOLBAR_ICON_SIZE} className="animate-spin" /> : <ImagePlus size={TOOLBAR_ICON_SIZE} />}
-              <input className="sr-only" type="file" accept="image/*,application/pdf" multiple onChange={handleAssetUpload} disabled={isImportingAssets} />
+              <input className="sr-only" type="file" aria-label={assetImportMessage} accept="image/*,application/pdf" multiple onChange={handleAssetUpload} disabled={isImportingAssets} />
             </label>
           </div>
 
@@ -641,7 +631,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               data-testid="canvas-save-status"
           data-save-state={saveState.status}
               className="inline-flex h-10 w-10 items-center justify-center bg-transparent text-stone-500"
-              title={saveStatusLabel}
               role="status"
               aria-label={saveStatusLabel}
               aria-live="polite"
@@ -650,7 +639,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <span className="sr-only">{saveStatusLabel}</span>
             </div>
             {saveState.status === 'conflict' && (
-              <button type="button" {...touchActivation(() => { void onRecoverConflict(); })} className={iconButtonClass} title="초안을 새 캔버스로 복구" aria-label="초안을 새 캔버스로 복구">
+              <button type="button" {...touchActivation(() => { void onRecoverConflict(); })} className={iconButtonClass} aria-label="초안을 새 캔버스로 복구">
                 <Copy size={TOOLBAR_ICON_SIZE} />
               </button>
             )}
@@ -659,7 +648,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(() => { void retryPendingSaves(); })}
                 className={iconButtonClass}
-                title="저장 재시도"
+                aria-label="저장 재시도"
               >
                 <RefreshCw size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -669,7 +658,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(cancelPendingSaves)}
                 className={iconButtonClass}
-                title="저장 재시도 취소"
                 aria-label="저장 재시도 취소"
               >
                 <X size={TOOLBAR_ICON_SIZE} />
@@ -679,7 +667,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="button"
               {...touchActivation(() => { void handleSave(); })}
               className={iconButtonClass}
-              title="캔버스 저장"
+              aria-label="캔버스 저장"
             >
               <Download size={TOOLBAR_ICON_SIZE} />
             </button>
@@ -687,7 +675,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="button"
               {...touchActivation(() => { void handleLoad(); })}
               className={iconButtonClass}
-              title="캔버스 불러오기"
+              aria-label="캔버스 불러오기"
               disabled={saveState.status === 'loading'}
               aria-disabled={saveState.status === 'loading'}
             >
@@ -698,7 +686,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(cancelCanvasLoad)}
                 className={iconButtonClass}
-                title="캔버스 불러오기 취소"
                 aria-label="캔버스 불러오기 취소"
               >
                 <X size={TOOLBAR_ICON_SIZE} />
@@ -708,7 +695,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="button"
               {...touchActivation(onToggleCanvasSettingsVisible)}
               className={`${iconButtonClass} ${isCanvasSettingsVisible ? selectedIconButtonClass : ''}`}
-              title="캔버스 설정"
+              aria-label="캔버스 설정"
               aria-pressed={isCanvasSettingsVisible}
             >
               <Settings size={TOOLBAR_ICON_SIZE} />
@@ -720,20 +707,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {isPenPaletteOpen && (
         <PenColorPalette penColor={penColor} onPenColorChange={selectPenColor} touchActivation={touchActivation} />
       )}
-
-      <div
-        data-testid="canvas-viewport-status"
-        className="pointer-events-none fixed z-40 inline-flex min-h-10 items-center gap-2 rounded-full bg-white/95 px-3 text-xs font-black text-stone-800 shadow-lg ring-1 ring-stone-200/80 backdrop-blur"
-        style={{ left: 'max(12px, env(safe-area-inset-left))', bottom: 'max(12px, env(safe-area-inset-bottom))' }}
-        title="현재 확대율과 화면 중앙 좌표"
-        aria-label={`확대율 ${zoomPercent}퍼센트, 화면 중앙 좌표 ${Math.round(viewportCenter.x)}, ${Math.round(viewportCenter.y)}`}
-      >
-        <ZoomIn size={16} aria-hidden="true" />
-        <span>{zoomPercent}%</span>
-        <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
-        <Crosshair size={16} aria-hidden="true" />
-        <span>{Math.round(viewportCenter.x)}, {Math.round(viewportCenter.y)}</span>
-      </div>
 
       {/* 라쏘 액션 바는 툴바 행을 추가하는 대신 캔버스 위에 떠 있는 오버레이로 표시한다(라이브러리·설정 패널과 같은 z-40 층). */}
       {shouldShowLassoActions && (
@@ -749,7 +722,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(onCopyLassoSelection)}
                 className={iconButtonClass}
-                title="선택 영역 복사하기"
+                aria-label="선택 영역 복사하기"
               >
                 <Copy size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -757,7 +730,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(() => onScaleLassoSelection(0.88))}
                 className={iconButtonClass}
-                title="선택 영역 축소"
+                aria-label="선택 영역 축소"
               >
                 <ZoomOut size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -765,7 +738,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(() => onScaleLassoSelection(1.12))}
                 className={iconButtonClass}
-                title="선택 영역 확대"
+                aria-label="선택 영역 확대"
               >
                 <ZoomIn size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -773,7 +746,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(onBringLassoSelectionToFront)}
                 className={iconButtonClass}
-                title="맨 앞으로 가져오기"
+                aria-label="맨 앞으로 가져오기"
               >
                 <BringToFront size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -781,11 +754,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(onSendLassoSelectionToBack)}
                 className={iconButtonClass}
-                title="맨 뒤로 보내기"
+                aria-label="맨 뒤로 보내기"
               >
                 <SendToBack size={TOOLBAR_ICON_SIZE} />
               </button>
-              <div className="flex min-h-12 items-center gap-1 rounded-full bg-stone-100 px-2" title="선택한 선, 이미지, 텍스트 색상 변경">
+              <div className="flex min-h-12 items-center gap-1 rounded-full bg-stone-100 px-2" role="group" aria-label="선택한 선, 이미지, 텍스트 색상 변경">
                 <Palette size={16} className="text-stone-600" />
                 {PEN_COLORS.map((color) => (
                   <ColorSwatchButton
@@ -793,7 +766,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     color={color}
                     onSelect={() => onChangeLassoSelectionColor(color.value)}
                     touchActivation={touchActivation}
-                    titlePrefix="선택 색상"
+                    labelPrefix="선택 색상"
                   />
                 ))}
               </div>
@@ -801,7 +774,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(onDeleteLassoSelection)}
                 className={`${iconButtonClass} bg-red-600 text-white hover:bg-red-700`}
-                title="선택 영역 삭제"
+                aria-label="선택 영역 삭제"
               >
                 <Trash2 size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -809,7 +782,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 type="button"
                 {...touchActivation(onClearLassoSelection)}
                 className={iconButtonClass}
-                title="선택 해제"
+                aria-label="선택 해제"
               >
                 <X size={TOOLBAR_ICON_SIZE} />
               </button>
@@ -820,7 +793,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="button"
               {...touchActivation(onPasteLassoSelection)}
               className={iconButtonClass}
-              title="복사한 선택 영역 붙여넣기"
+              aria-label="복사한 선택 영역 붙여넣기"
             >
               <ClipboardPaste size={TOOLBAR_ICON_SIZE} />
             </button>

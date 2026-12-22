@@ -188,7 +188,7 @@ html[data-installed-app=true] .book-reader { height: calc(100dvh - 76px); }
 
 .workspace-tabs-layout .textbook-library.workspace-pdf-reader { min-height: 0; padding: 0; }
 .workspace-tabs-layout .workspace-pdf-reader .book-reader {
-  height: calc(100dvh - 45px - var(--workspace-fullscreen-offset, var(--workspace-shell-offset, 57px)) - var(--workspace-banner-offset, 0px));
+  height: calc(100dvh - 45px - var(--workspace-fullscreen-offset, var(--workspace-shell-offset, 57px)));
   min-height: 0;
   isolation: isolate;
 }

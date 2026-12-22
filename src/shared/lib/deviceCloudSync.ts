@@ -274,7 +274,7 @@ async function applyOperation(plan: DeviceSyncPlan, operation: DeviceSyncOperati
     const sameFolder=(a:Item|undefined,b:Item|undefined)=>{
       if(!a||!b)return a===b;
       const ids=(v:unknown)=>[...new Set(Array.isArray(v)?v:[])].sort();
-      return a.id===b.id&&a.name===b.name&&a.category===b.category&&JSON.stringify(ids(a.note_ids))===JSON.stringify(ids(b.note_ids))&&JSON.stringify(ids(a.canvas_ids))===JSON.stringify(ids(b.canvas_ids));
+      return a.id===b.id&&a.name===b.name&&a.category===b.category&&(a.parent_id??null)===(b.parent_id??null)&&JSON.stringify(ids(a.note_ids))===JSON.stringify(ids(b.note_ids))&&JSON.stringify(ids(a.canvas_ids))===JSON.stringify(ids(b.canvas_ids));
     };
     // Earlier steps in this plan can legitimately remove members from this folder.
     // Permit only those predicted changes; concurrent metadata/moves trigger a re-plan.
@@ -290,7 +290,7 @@ async function applyOperation(plan: DeviceSyncPlan, operation: DeviceSyncOperati
     if(operation.action==='upsert'&&sameFolder(current,value))return; // Lost ACK, not a second mutation.
     if(!sameFolder(current,expected))throw new Error('공통 폴더가 다른 기기에서 변경됐습니다. 기기 자료와 업로드 진행을 보존했습니다. 다시 동기화하세요.');
     if(operation.action==='delete'){await axios.delete(api(path),{headers:headers(),data:{revision:current!.revision}});return;}
-    const body={id:operation.itemId,name:value!.name,category:value!.category,note_ids:value!.note_ids??[],canvas_ids:value!.canvas_ids??[],revision:current?.revision??0};
+    const body={id:operation.itemId,name:value!.name,category:value!.category,parent_id:value!.parent_id??null,note_ids:value!.note_ids??[],canvas_ids:value!.canvas_ids??[],revision:current?.revision??0};
     if(current)await axios.patch(api(path),body,{headers:headers()});
     else await axios.post(api('/api/canvas/workspace-folders'),body,{headers:headers()});
     return;

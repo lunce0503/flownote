@@ -1,3 +1,4 @@
+import { isCanvasRichTextBox } from './canvasTextImport';
 import { useCallback, useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import Konva from "konva";
@@ -150,6 +151,8 @@ export const useCanvasRendering = (
     const textSources = textSourcesRef.current;
     return () => {
       if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
+      renderFrameRef.current = null;
+      queuedRenderStateRef.current = null;
       lineNodes.clear();
       lineSources.clear();
       imageNodes.clear();
@@ -264,7 +267,7 @@ export const useCanvasRendering = (
     if (!group) return;
     const nextIds = new Set<string>();
     texts.forEach((textBox) => {
-      if (textBox.status === "deleted") return;
+      if (textBox.status === "deleted" || isCanvasRichTextBox(textBox)) return;
       nextIds.add(textBox.id);
       let node = textNodesRef.current.get(textBox.id);
       if (!node) {

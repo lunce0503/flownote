@@ -126,6 +126,19 @@ const idFor = (input: Record<string, unknown>) => {
   return input.id;
 };
 
+function checkedParent(folders: Item[], id: string, value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== 'string') return missing();
+  const seen = new Set([id]);
+  let parent: unknown = value;
+  while (typeof parent === 'string') {
+    if (seen.has(parent)) throw new Error('자기 자신이나 하위 폴더를 상위 폴더로 지정할 수 없습니다.');
+    seen.add(parent);
+    parent = find(folders, parent).parent_id;
+  }
+  return value;
+}
+
 // Pure contract implementation. Persistence wraps the WHOLE operation in one IDB transaction.
 export function handleDeviceRequest(state: DeviceWorkspace, method: string, path: string, input?: unknown): unknown {
   const url = new URL(path, 'https://device.invalid');
@@ -172,27 +185,29 @@ export function handleDeviceRequest(state: DeviceWorkspace, method: string, path
       const canvasIds = body.canvas_ids ?? [];
       const added = legacyKind === 'note' ? canvasIds : noteIds;
       const other = legacyKind === 'note' ? noteIds : canvasIds;
-      if (!Array.isArray(added) || added.length !== 1 || typeof added[0] !== 'string' || !Array.isArray(other) || other.length) missing();
-      const memberId = (added as string[])[0];
+      if (!Array.isArray(added) || added.length > 1 || (added.length === 1 && typeof added[0] !== 'string') || !Array.isArray(other) || other.length) missing();
+      const memberId = (added as string[] | undefined)?.[0];
       const field = legacyKind === 'note' ? 'canvas_ids' : 'note_ids';
       const source = sourceFolders.find(folder => folder.id === legacyId);
       const existing = state.workspaceFolders.find(folder => folder.id === promotedId);
-      if (!source && existing && (existing[field] as string[]).includes(memberId)) return existing;
+      if (!source && existing && (body.parent_id === undefined || (existing.parent_id ?? null) === body.parent_id)
+          && (memberId === undefined || (existing[field] as string[]).includes(memberId))) return existing;
       if (!source || existing) return missing();
-      find(legacyKind === 'note' ? state.canvases : state.notes, memberId);
+      const parentId = checkedParent(state.workspaceFolders, promotedId, body.parent_id);
+      if (memberId !== undefined) find(legacyKind === 'note' ? state.canvases : state.notes, memberId);
       const sourceField = legacyKind === 'note' ? 'note_ids' : 'canvas_ids';
       const sourceDocs = legacyKind === 'note' ? state.notes : state.canvases;
       for (const id of source[sourceField] as string[]) find(sourceDocs, id);
       for (const folder of [...state.workspaceFolders, ...(legacyKind === 'note' ? state.canvasFolders : state.noteFolders)]) {
         const members = folder[field] as string[];
-        if (!members.includes(memberId)) continue;
+        if (memberId === undefined || !members.includes(memberId)) continue;
         folder[field] = members.filter(id => id !== memberId);
         if (state.workspaceFolders.includes(folder)) folder.revision = Number(folder.revision) + 1;
       }
       const folder = {
-        id: promotedId, name: source.name, category: source.category,
-        note_ids: legacyKind === 'note' ? source.note_ids : [memberId],
-        canvas_ids: legacyKind === 'canvas' ? source.canvas_ids : [memberId],
+        id: promotedId, name: source.name, category: source.category, parent_id: parentId,
+        note_ids: legacyKind === 'note' ? source.note_ids : added,
+        canvas_ids: legacyKind === 'canvas' ? source.canvas_ids : added,
         revision: 1, created_at: source.created_at, updated_at: now(),
       };
       sourceFolders.splice(sourceFolders.indexOf(source), 1);
@@ -213,11 +228,28 @@ export function handleDeviceRequest(state: DeviceWorkspace, method: string, path
       const ids=f![field!] as string[];f![field!]=verb==='POST'?[...new Set([...ids,member])]:ids.filter(v=>v!==member);
       f!.revision=Number(f!.revision)+1;f!.updated_at=now();return f;
     }
-    if(verb==='DELETE' && f){state.workspaceFolders=state.workspaceFolders.filter(v=>v!==f);return f;}
+    if (verb === 'DELETE' && f) {
+      for (const child of state.workspaceFolders) {
+        if (child.parent_id !== f.id) continue;
+        child.parent_id = f.parent_id ?? null;
+        child.revision = Number(child.revision) + 1;
+        child.updated_at = now();
+      }
+      state.workspaceFolders = state.workspaceFolders.filter(folder => folder !== f);
+      return f;
+    }
     if(['POST','PATCH'].includes(verb)&&!kind){
       const name=String(body.name??'').trim(),category=String(body.category??'').trim();
       if(!name||name.length>200||category.length>120)throw new Error('폴더 이름·카테고리를 확인하세요.');
-      const item={...f,id:f?.id??idFor(body),name,category,note_ids:f?.note_ids??[],canvas_ids:f?.canvas_ids??[],revision:Number(f?.revision??0)+1,created_at:f?.created_at??now(),updated_at:now()};
+      const folderId = f?.id ?? idFor(body);
+      const existing = !f && state.workspaceFolders.find(folder => folder.id === folderId);
+      const parentId = checkedParent(state.workspaceFolders, folderId, body.parent_id === undefined ? f?.parent_id : body.parent_id);
+      if (existing) {
+        if (existing.name === name && existing.category === category && (existing.parent_id ?? null) === parentId
+            && (existing.note_ids as string[]).length === 0 && (existing.canvas_ids as string[]).length === 0) return existing;
+        throw new Error('공통 폴더 저장 충돌');
+      }
+      const item={...f,id:folderId,name,category,parent_id:parentId,note_ids:f?.note_ids??[],canvas_ids:f?.canvas_ids??[],revision:Number(f?.revision??0)+1,created_at:f?.created_at??now(),updated_at:now()};
       if(f)Object.assign(f,item);else state.workspaceFolders.push(item);return item;
     }
     missing();

@@ -67,13 +67,10 @@ const AppRoutes = () => {
   return (
     <>
       {shouldShowHeader && <Header isCapabilityVisible={isCapabilityVisibleInNavigation} />}
-      {local && !canvasEditor && <aside className="bg-[#eee8da] px-4 py-2 text-sm text-stone-900" aria-label="기기 저장 상태">
-        <strong>기기 전용</strong> · 서버 저장·실시간 수신 꺼짐 <Link to="/settings" className="ml-2 underline">동기화 설정</Link>
-      </aside>}
       {local && canvasEditor && <Link to="/settings" className="device-mode-editor-badge">기기 전용 · 설정</Link>}
       {local && !localRoute ? <main className="p-6"><h1 className="text-xl font-bold">서버 연결이 필요한 기능입니다</h1><p className="my-3">기기 전용 모드에서는 이 기능을 사용할 수 없습니다.</p><Link to="/settings" className="underline">동기화 설정으로 이동</Link></main> : inWorkspace ? (
-        <div className="workspace-tabs-layout" data-fullscreen={isFullscreen} data-device-banner={local && !canvasEditor}>
-          <WorkspaceTabBar />
+        <div className="workspace-tabs-layout" data-fullscreen={isFullscreen}>
+          {!/^\/(canvas|blog)\/*$/i.test(location.pathname) && <WorkspaceTabBar />}
           <div id="workspace-tab-panel" role={activeTab ? 'tabpanel' : undefined} aria-labelledby={activeTab ? `workspace-tab-${activeTab.path}` : undefined}>{routes}</div>
         </div>
       ) : routes}

@@ -197,7 +197,7 @@ const PlannerTodoPanel = ({
           onChange={(event) => setLabel(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Enter") submit(); }}
           placeholder="오늘의 할일"
-          className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-black outline-none focus:border-black"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-black outline-none"
         />
         <button
           type="button"

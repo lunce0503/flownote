@@ -9,5 +9,5 @@
 .shared-folder-menu summary::-webkit-details-marker {display:none;}
 .shared-folder-menu>div {position:absolute;top:100%;right:0;z-index:30;display:grid;min-width:210px;border:1px solid var(--workspace-border);background:var(--workspace-paper);border-radius:8px;box-shadow:0 5px 18px #0002;padding:5px;}
 .shared-folder-menu>div>button {min-height:44px;text-align:left;padding:8px;border:0;background:transparent;}
-.shared-folder-tree [role=group]>button {display:flex;align-items:center;gap:6px;max-width:100%;min-height:44px;padding:7px;border:0;background:transparent;color:var(--workspace-ink);}
-.shared-folder-tree [role=group]>button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.shared-folder-tree button[data-parent] {display:flex;align-items:center;gap:6px;max-width:100%;min-height:44px;padding:7px;border:0;background:transparent;color:var(--workspace-ink);}
+.shared-folder-tree button[data-parent] span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

@@ -1,4 +1,4 @@
-// 사용자 피드백 도메인. 백엔드(flownote-serve)는 snake_case로 응답한다.
+// 사용자 피드백 도메인. 백엔드(flownote-sub)는 snake_case로 응답한다.
 
 export type FeedbackItem = {
   id: string;

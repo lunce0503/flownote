@@ -254,7 +254,7 @@ export function prepareOfflineWorkspace(state: DeviceWorkspace, cloudValue: Work
   };
 }
 
-const relationKeys = new Set(['note_ids', 'noteIds', 'canvas_ids', 'canvasIds']);
+const relationKeys = new Set(['note_ids', 'noteIds', 'canvas_ids', 'canvasIds', 'parent_id']);
 const remapValue = (value: unknown, idMap: Record<string, string>): unknown => {
   if (typeof value === 'string') return idMap[value] ?? value;
   if (Array.isArray(value)) return value.map(entry => remapValue(entry, idMap));
@@ -270,6 +270,25 @@ const remapSnapshot = (source: WorkspaceSnapshot, idMap: Record<string, string>)
   for (const collection of collections) result[collection] = source[collection].map(item => remapValue(item, idMap) as Item) as never;
   return result;
 };
+
+function folderDepths(folders: Item[]) {
+  const byId = new Map(folders.map(folder => [folder.id, folder]));
+  const depths = new Map<string, number>();
+  for (const folder of folders) {
+    const path = new Set<string>();
+    let current: Item | undefined = folder;
+    while (current && !depths.has(current.id)) {
+      if (path.has(current.id)) throw new Error('폴더 이동이 충돌했습니다. 하위 폴더의 위치를 확인한 뒤 다시 동기화하세요.');
+      path.add(current.id);
+      const parentId: unknown = current.parent_id;
+      current = typeof parentId === 'string' ? byId.get(parentId) : undefined;
+      if (typeof parentId === 'string' && !current) throw new Error('상위 폴더가 변경됐습니다. 폴더 위치를 확인한 뒤 다시 동기화하세요.');
+    }
+    let depth = current ? depths.get(current.id)! + 1 : 0;
+    for (const id of [...path].reverse()) depths.set(id, depth++);
+  }
+  return depths;
+}
 
 export function buildDeviceSyncPlan(
   state: DeviceWorkspace,
@@ -303,19 +322,27 @@ export function buildDeviceSyncPlan(
   const { workspace: desired, conflicts } = reconcileWorkspace(effectiveBase, remappedLocal, remote, syncId, createdAt);
   const operations: DeviceSyncOperation[] = [];
   const legacyFolderDeletes: DeviceSyncOperation[] = [];
+  const sharedFolderOperations: DeviceSyncOperation[] = [];
   for (const collection of operationOrder) {
+    const writes = collection === 'workspaceFolders' ? sharedFolderOperations : operations;
     const desiredMap = new Map(desired[collection].map(item => [itemKey(collection, item), item]));
     const remoteMap = new Map(remote[collection].map(item => [itemKey(collection, item), item]));
     for (const id of [...new Set([...remoteMap.keys(), ...desiredMap.keys()])]) {
       const target = desiredMap.get(id), current = remoteMap.get(id);
       if (!target && current) {
         // Complete any shared-folder assignment before removing the original folder.
-        const queue = collection === 'noteFolders' || collection === 'canvasFolders' ? legacyFolderDeletes : operations;
+        const queue = collection === 'noteFolders' || collection === 'canvasFolders' ? legacyFolderDeletes : writes;
         queue.push({ id: `${syncId}:${collection}:${id}:delete`, collection, action: 'delete', itemId: id, remote: structuredClone(current) });
       } else if (target && (!current || !same(target, current))) {
-        operations.push({ id: `${syncId}:${collection}:${id}:upsert`, collection, action: 'upsert', itemId: id, value: structuredClone(target), remote: current ? structuredClone(current) : undefined });
+        writes.push({ id: `${syncId}:${collection}:${id}:upsert`, collection, action: 'upsert', itemId: id, value: structuredClone(target), remote: current ? structuredClone(current) : undefined });
       }
     }
   }
-  return { id: syncId, createdAt, cursor: 0, idMap, desired, operations: [...operations, ...legacyFolderDeletes], conflicts };
+  const desiredDepths = folderDepths(desired.workspaceFolders);
+  const remoteDepths = folderDepths(remote.workspaceFolders);
+  const upserts = sharedFolderOperations.filter(operation => operation.action === 'upsert');
+  const deletes = sharedFolderOperations.filter(operation => operation.action === 'delete');
+  upserts.sort((a, b) => desiredDepths.get(a.itemId)! - desiredDepths.get(b.itemId)!);
+  deletes.sort((a, b) => remoteDepths.get(b.itemId)! - remoteDepths.get(a.itemId)!);
+  return { id: syncId, createdAt, cursor: 0, idMap, desired, operations: [...operations, ...upserts, ...deletes, ...legacyFolderDeletes], conflicts };
 }

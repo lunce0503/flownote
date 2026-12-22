@@ -18,7 +18,6 @@ html[data-installed-app="true"] {
 html[data-installed-app="true"] body { background: #f7f3e8; color: #171714; }
 html[data-installed-app="true"] h1 { font-size: clamp(1.6rem, 5vw, 2rem); line-height: 1.25; letter-spacing: -.03em; word-break: keep-all; }
 html[data-installed-app="true"][data-app-navigation="visible"] .App { padding-bottom: var(--app-bottom-navigation-space, 76px); }
-html[data-installed-app="true"] :focus-visible { outline: 2px solid #171714; outline-offset: 3px; }
 .android-navigation { position: fixed; inset: auto 0 0; z-index: 900; display: var(--app-bottom-navigation-display, grid); grid-template-columns: repeat(5, 1fr); height: 70px; padding: 4px 8px; background: #f7f3e8; border-top: 1px solid #ded9cc; }
 .android-navigation a, .android-navigation button { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px; min-width: 44px; min-height: 48px; border-radius: 14px; color: #706b60; font-size: 11px; text-decoration: none; }
 .android-navigation [aria-current="page"] { color: #f7f3e8; background: #171714; }
@@ -30,11 +29,14 @@ html[data-installed-app="true"] :focus-visible { outline: 2px solid #171714; out
 .android-menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .android-menu-grid a { display: flex; align-items: center; gap: 10px; min-height: 66px; padding: 12px; border: 1px solid #ded9cc; border-radius: 14px; background: #faf8f0; color: #171714; text-decoration: none; }
 .android-menu-grid small { display: block; font-size: 10px; color: #706b60; }
+.android-menu-grid [aria-current="page"] { background: #e9e0ce; border-color: #c8bea8; }
 .android-logout { width: 100%; margin-top: 20px; min-height: 48px; border-radius: 12px; background: #171714; color: #f7f3e8; }
 @media (min-width: 720px) { .android-menu { max-width: 640px; margin-inline: auto; } .android-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1000px) {
-  html[data-desktop-app="true"][data-app-navigation="visible"] .App { padding-bottom: 0; padding-left: 96px; }
-  html[data-desktop-app="true"] .android-navigation { inset: 0 auto 0 0; width: 88px; height: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px 8px; border-top: 0; border-right: 1px solid #ded9cc; }
+  html[data-desktop-app="true"] { --desktop-shortcut-bar-width: 88px; }
+  html[data-desktop-app="true"][data-app-navigation="visible"] .App { padding-bottom: 0; padding-left: var(--desktop-shortcut-bar-width); }
+  html[data-desktop-app="true"][data-app-navigation="visible"] .device-mode-editor-badge { left: calc(var(--desktop-shortcut-bar-width) + 12px); }
+  html[data-desktop-app="true"] .android-navigation { inset: 0 auto 0 0; width: var(--desktop-shortcut-bar-width); height: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px 8px; border-top: 0; border-right: 1px solid #ded9cc; }
   html[data-desktop-app="true"] .android-navigation a, html[data-desktop-app="true"] .android-navigation button { flex-shrink: 0; min-height: 64px; }
   html[data-desktop-app="true"] .android-menu-backdrop { align-items: center; }
   html[data-desktop-app="true"] .android-menu { border-radius: 24px; }

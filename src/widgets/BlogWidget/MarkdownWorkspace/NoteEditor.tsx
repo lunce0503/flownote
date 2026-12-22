@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from '@/shared/ui/featureIcons';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { convertLegacy, assertImageFits, assertNoteImageSaveFits, isMarkdown, noteDrafts, recoveryState, getNote, postNoteData, isCodeContent, noteFileName, assertCodeNoteFits } from '@/entities/blog';
 import type { BlockDataProps, NoteDraft } from '@/entities/blog';
@@ -7,7 +8,7 @@ import { getAuthUser } from '@/shared/api';
 import { isDeviceOnly } from '@/shared/lib/deviceMode';
 import { getSyncClientId, subscribeSyncEvents } from '@/shared/lib/sync';
 import { createNoteSaveQueue, waitForNoteSave } from '@/features/blog';
-import { Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Menu, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
+import { Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
 import MarkdownSource from './MarkdownSource';
 import NoteInteraction from './NoteInteraction';
 import type { NoteTextTools, RegisterNoteTools } from './noteMobileTools';
@@ -18,8 +19,7 @@ const Preview = lazy(() => import('./MarkdownPreview'));
 const LiveEditor = lazy(() => import('./LiveMarkdownEditor'));
 const CodeEditor = lazy(() => import('./CodeEditor'));
 
-type RegisterRename = (rename: ((title: string) => void) | null) => void;
-export default function NoteEditor({ owner, id, onSaved, registerRename, onToggleExplorer }: { onToggleExplorer: () => void; owner: string; id: string; onSaved: (saved: BlockDataProps) => void; registerRename: RegisterRename }) {
+export default function NoteEditor({ owner, id, onNavigateToWorkspace }: { onNavigateToWorkspace: () => void; owner: string; id: string; }) {
   const [loaded, setLoaded] = useState<{ note: BlockDataProps; draft: NoteDraft | null; draftError: boolean } | null>(null);
   const [error, setError] = useState('');
   const [failedDraft, setFailedDraft] = useState<NoteDraft | null>(null);
@@ -55,12 +55,12 @@ export default function NoteEditor({ owner, id, onSaved, registerRename, onToggl
     </>}
   </div>;
   if (!loaded) return <p role="status">선택한 노트를 불러오는 중…</p>;
-  return <Editor key={`${owner}:${id}:${reload}`} owner={owner} initial={loaded.note} draft={loaded.draft} draftError={loaded.draftError} onSaved={onSaved} registerRename={registerRename} onToggleExplorer={onToggleExplorer}
+  return <Editor key={`${owner}:${id}:${reload}`} owner={owner} initial={loaded.note} draft={loaded.draft} draftError={loaded.draftError} onNavigateToWorkspace={onNavigateToWorkspace}
     reload={() => { setLoaded(null); setReload(v => v + 1); }} />;
 }
 
-function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRename, onToggleExplorer }: {
-  onToggleExplorer: () => void; owner: string; initial: BlockDataProps; draft: NoteDraft | null; draftError: boolean; onSaved: (saved: BlockDataProps) => void; reload: () => void; registerRename: RegisterRename;
+function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspace }: {
+  onNavigateToWorkspace: () => void; owner: string; initial: BlockDataProps; draft: NoteDraft | null; draftError: boolean; reload: () => void;
 }) {
   const state = draft ? recoveryState(draft, initial) : 'matched';
   const [note, setNote] = useState(initial);
@@ -76,10 +76,7 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
   const [original, setOriginal] = useState(false);
   const [conversionError,setConversionError]=useState('');
   const [remoteChanged, setRemoteChanged] = useState(false);
-  const [queue] = useState(() => createNoteSaveQueue(owner, initial, async snapshot => {
-    const saved = await postNoteData({ ...snapshot, client_id: getSyncClientId() });
-    onSaved(saved); return saved;
-  }, () => getAuthUser()?.id === owner, setStatus));
+  const [queue] = useState(() => createNoteSaveQueue(owner, initial, snapshot => postNoteData({ ...snapshot, client_id: getSyncClientId() }), () => getAuthUser()?.id === owner, setStatus));
   const needsReview = remoteChanged || queue.conflicted;
   useEffect(() => {
     noteDrafts.activate(owner);
@@ -136,15 +133,6 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
     noteRef.current = next; setNote(next);
     try { queue.capture(next); } catch { setStatus('기기 보관 실패 — 파일 내보내기를 사용하세요'); }
   };
-  useEffect(() => {
-    registerRename(title => {
-      if (recovery || needsReview) throw new Error('초안과 서버 변경을 먼저 확인하세요.');
-      const next = { ...noteRef.current, title };
-      assertCodeNoteFits(next);
-      noteRef.current = next; setNote(next); queue.capture(next);
-    });
-    return () => registerRename(null);
-  }, [registerRename, recovery, needsReview, queue]);
   const code = isCodeContent(note.content) ? note.content : null;
   const markdown = isMarkdown(note.content) ? note.content : null;
   const root = useRef<HTMLDivElement>(null);
@@ -207,7 +195,7 @@ function Editor({ owner, initial, draft, draftError, onSaved, reload, registerRe
       }}>서버본 확인</button>}
     </div>}
     <div className="note-document-heading">
-      {code && <button className="note-code-explorer-toggle" aria-label="파일 탐색기 열기" onClick={onToggleExplorer}><Menu size={20} /></button>}
+      {code && <button className="note-code-workspace-shortcut" type="button" aria-label="작업 공간으로" title="작업 공간으로" onClick={onNavigateToWorkspace}><WorkspaceIcon size={19} aria-hidden="true" /></button>}
       <input aria-label="노트 제목" value={note.title} disabled={!!recovery || needsReview} autoFocus={initial.title === '제목 없음'} onFocus={event => { if (event.target.value === '제목 없음') event.target.select(); }}
         onChange={e => change({ ...noteRef.current, title: e.target.value })}
         onCompositionEnd={e => change({ ...noteRef.current, title: e.currentTarget.value })} />

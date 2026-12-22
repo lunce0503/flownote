@@ -110,7 +110,7 @@ const SchedulePeriodListEditor = ({ periods, onChange }: Props) => {
                   step={300}
                   value={period.startTime}
                   onChange={(event) => updatePeriod(period.id, { startTime: event.target.value })}
-                  className="w-full min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none focus:border-black"
+                  className="w-full min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none"
                 />
               </label>
               <label className="min-w-0">
@@ -120,7 +120,7 @@ const SchedulePeriodListEditor = ({ periods, onChange }: Props) => {
                   step={300}
                   value={period.endTime}
                   onChange={(event) => updatePeriod(period.id, { endTime: event.target.value })}
-                  className="w-full min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none focus:border-black"
+                  className="w-full min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none"
                 />
               </label>
             </div>

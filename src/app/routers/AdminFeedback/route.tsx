@@ -5,7 +5,7 @@ import { useAuth } from "@/features/auth";
 import { listAllFeedback, FEEDBACK_CATEGORIES, type FeedbackItem } from "@/entities/feedback";
 
 // 관리자 전용 사용자 피드백 확인 화면.
-// 데이터는 flownote-serve의 GET /api/feedback/all(AdminMiddleware)이 소유한다.
+// 데이터는 flownote-sub의 GET /api/feedback/all(AdminMiddleware)이 소유한다.
 const AdminFeedbackRoute = () => {
   const { user } = useAuth();
   const [items, setItems] = useState<FeedbackItem[]>([]);

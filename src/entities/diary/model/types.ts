@@ -1,5 +1,5 @@
 // 일기장(diary) 도메인 타입.
-// 백엔드(flownote-serve)는 todos/grid/journal 을 불투명 jsonb로 저장하므로 형태는 프론트가 정의한다.
+// 백엔드(flownote-sub)는 todos/grid/journal 을 불투명 jsonb로 저장하므로 형태는 프론트가 정의한다.
 // 응답 상위 키는 snake_case(entry_date/created_at)지만 jsonb 내부 키는 그대로 왕복된다(camelCase 유지).
 
 export type DiaryTodo = {

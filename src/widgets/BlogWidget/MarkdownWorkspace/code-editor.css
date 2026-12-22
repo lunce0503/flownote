@@ -87,7 +87,7 @@ html[data-installed-app="true"]:has(.note-document-code) {
 .note-code-options-content { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .note-code-menu-copy { display: none !important; }
 .note-code-surface .cm-scroller { font-size: calc(var(--code-font-size, 14px) * var(--note-code-zoom, 1)); }
-.note-code-explorer-toggle { display: none !important; }
+.note-code-workspace-shortcut { display: none !important; }
 .note-interaction-code .note-zoom-content { height: 100%; width: 100%; }
 .note-interaction-code .note-code-editor { flex: 1; height: 100%; min-height: 0; }
 @media (max-width: 700px) {
@@ -95,7 +95,7 @@ html[data-installed-app="true"]:has(.note-document-code) {
   .note-workspace:has(.note-document-code) > .note-topbar { display: none; }
   .note-workspace:has(.note-document-code) .note-content { overflow: hidden; }
   .note-document-code { position: relative; min-height: 0; }
-  .note-code-explorer-toggle { display: inline-flex !important; min-width: 36px; }
+  .note-code-workspace-shortcut { display: inline-flex !important; min-width: 36px; }
   .note-interaction-code { position: relative; min-height: 0; }
   .note-interaction-code .note-view-tools { flex-wrap: nowrap; padding: 2px 38px 2px 2px; gap: 0; height: 48px; flex-shrink: 0; }
   .note-interaction-code .note-view-tools button { min-width: 32px; width: 32px; height: 44px; padding: 2px; flex-shrink: 1; }
@@ -110,9 +110,4 @@ html[data-installed-app="true"]:has(.note-document-code) {
   .note-code-editor { --code-font-size: 15px; }
   .note-code-surface, .note-code-surface .cm-editor, .note-code-surface .cm-content { min-height: 0; }
   .note-code-status { padding: 2px 8px; font-size: 10px; }
-}
-
-.note-code-workspace-return { display: none !important; }
-@media (max-width: 700px) {
-  .note-workspace:has(.note-document-code) .note-code-workspace-return { display: flex !important; width: 100%; }
 }

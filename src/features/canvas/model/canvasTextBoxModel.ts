@@ -22,14 +22,14 @@ export const getAutoTextBoxSize = (
     },
 ) => {
     const lines = text.length > 0 ? text.split("\n") : [""];
-    const longestLineWidth = Math.max(...lines.map(measureLineWidth), 0);
+    const lineWidths = lines.map(measureLineWidth);
+    const longestLineWidth = lineWidths.reduce((longest, width) => Math.max(longest, width), 0);
     const width = Math.min(
         TEXT_BOX_MAX_WIDTH,
         Math.max(TEXT_BOX_MIN_WIDTH, currentSize.width, longestLineWidth + TEXT_BOX_HORIZONTAL_PADDING),
     );
-    const wrappedLineCount = lines.reduce((count, line) => {
-        const measuredWidth = measureLineWidth(line);
-        const availableWidth = Math.max(1, width - TEXT_BOX_HORIZONTAL_PADDING);
+    const availableWidth = Math.max(1, width - TEXT_BOX_HORIZONTAL_PADDING);
+    const wrappedLineCount = lineWidths.reduce((count, measuredWidth) => {
         return count + Math.max(1, Math.ceil(measuredWidth / availableWidth));
     }, 0);
     const height = Math.max(

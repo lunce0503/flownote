@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Check, Clock3, Ellipsis, FileCode2, Upload, FilePlus2, FileText, Files, Folder, FolderPlus, Loader2, PanelLeft, PanelsTopLeft, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Check, Clock3, Ellipsis, FileCode2, Upload, FilePlus2, FileText, Files, Folder, FolderPlus, Loader2, Menu, Palette, PanelsTopLeft, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { deleteNote, getNoteFolders, getNoteSummaries, noteDrafts, postNoteData, updateNoteTitle, CODE_FILE_ACCEPT, newCodeContent, readCodeFile, assertCodeNoteFits, type BlockDataProps, type NoteSummary, type NoteFolder } from '@/entities/blog';
 import { useAuth } from '@/features/auth';
 import { pauseNoteSave, waitForNoteSave, CodeFileDialog } from '@/features/blog';
 import { getAuthUser } from '@/shared/api';
 import { newWorkspaceId } from '@/shared/lib/deviceMode';
 import { getSyncClientId } from '@/shared/lib/sync';
-import { SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
+import { WorkspaceTabBar, SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, ensureSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
 import {
     createCanvasDocument, deleteCanvasDocument, getCanvasDocuments, getCanvasFolders,
     updateCanvasDocument, type CanvasDocumentSummary, type CanvasFolder,
@@ -19,8 +19,8 @@ import { subscribeSyncEvents } from "@/shared/lib/sync";
 import '@/shared/styles/workspace.css';
 import './canvas-library.css';
 
-type FolderForm = { category: string; name: string };
-const EMPTY_FOLDER_FORM: FolderForm = { category: "", name: "" };
+type FolderForm = { parentId: string | null; name: string };
+const EMPTY_FOLDER_FORM: FolderForm = { parentId: null, name: "" };
 const OPTIMISTIC_CANVAS_PREFIX = "optimistic-canvas-";
 
 const createOptimisticId = (prefix: string) => `${prefix}${crypto.randomUUID()}`;
@@ -40,7 +40,7 @@ function WorkspaceActionButtons({ actions }: { actions: WorkspaceMenuAction[] })
     </div>;
 }
 
-export default function CanvasList() {
+export default function WorkspacePage() {
     const { user } = useAuth();
     return user ? <WorkspaceList key={user.id} owner={user.id} /> : null;
 }
@@ -54,8 +54,28 @@ function WorkspaceList({ owner }: { owner: string }) {
     const codeInput = useRef<HTMLInputElement>(null);
     const [location, setLocation] = useState('recent');
     const [search, setSearch] = useState('');
-    const [explorerOpen, setExplorerOpen] = useState(() => window.matchMedia('(min-width: 701px)').matches);
+    const [compactExplorer, setCompactExplorer] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+    const [explorerOpen, setExplorerOpen] = useState(!compactExplorer);
     const explorerToggle = useRef<HTMLButtonElement>(null);
+    const explorerClose = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        const query = window.matchMedia('(max-width: 700px)');
+        const update = () => setCompactExplorer(query.matches);
+        update();
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
+
+    useEffect(() => {
+        if (compactExplorer && explorerOpen) explorerClose.current?.focus();
+    }, [compactExplorer, explorerOpen]);
+
+    const closeExplorer = () => {
+        setExplorerOpen(false);
+        explorerToggle.current?.focus();
+    };
+
     const [showFolderForm, setShowFolderForm] = useState(false);
     const [movingCanvasId, setMovingCanvasId] = useState<string | null>(null);
     const [documents, setDocuments] = useState<CanvasDocumentSummary[]>([]);
@@ -65,7 +85,7 @@ function WorkspaceList({ owner }: { owner: string }) {
     const [fileKind, setFileKind] = useState<'all' | 'canvas' | 'note'>('all');
     const [sort, setSort] = useState<'recent' | 'title'>('recent');
     const [sharedFolders,setSharedFolders]=useState<SharedFolder[]>([]);
-    const folderCreateRequest=useRef<{id:string;name:string;category:string}|null>(null);
+    const folderCreateRequest=useRef<(FolderForm & { id: string }) | null>(null);
     const requestGeneration = useRef(0);
     const [folderForm, setFolderForm] = useState<FolderForm>(EMPTY_FOLDER_FORM);
     const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
@@ -157,24 +177,72 @@ function WorkspaceList({ owner }: { owner: string }) {
         }
     };
 
+    const openFolderForm = (parentId: string | null) => {
+        if (compactExplorer) closeExplorer();
+        folderCreateRequest.current = null;
+        setEditingFolderId(null);
+        setFolderForm({ ...EMPTY_FOLDER_FORM, parentId });
+        setShowFolderForm(true);
+    };
+
+    const openFolderEditor = (folder: SharedFolder) => {
+        if (compactExplorer) closeExplorer();
+        setEditingFolderId(`shared:${folder.id}`);
+        setEditingFolderForm({ name: folder.name, parentId: folder.parent_id ?? null });
+        setShowFolderForm(false);
+    };
+
+    const resolveFolderParent = async (parentId: string | null) => {
+        if (!parentId) return null;
+        const parent = workspaceFolders.find(folder => folder.id === parentId);
+        if (!parent) throw new Error('상위 폴더를 다시 선택하세요.');
+        return (await ensureSharedFolder(parent)).id;
+    };
+
     const handleCreateFolder = async () => {
-        if(!folderForm.name.trim()||isCreatingFolder)return;
-        setIsCreatingFolder(true);setError(null);
-        const payload={name:folderForm.name.trim(),category:folderForm.category.trim()};
-        if(!folderCreateRequest.current||folderCreateRequest.current.name!==payload.name||folderCreateRequest.current.category!==payload.category)folderCreateRequest.current={...payload,id:newWorkspaceId()};
-        try{const f=await createSharedFolder(payload.name,payload.category,folderCreateRequest.current.id);if(getAuthUser()?.id!==owner)return;folderCreateRequest.current=null;setFolderForm(EMPTY_FOLDER_FORM);setShowFolderForm(false);setLocation('shared:'+f.id);await loadLibrary();}
-        catch{setError('폴더를 만들지 못했습니다. 입력을 보존했으니 다시 시도하세요.');}finally{setIsCreatingFolder(false);}
+        if (!folderForm.name.trim() || isCreatingFolder) return;
+        setIsCreatingFolder(true);
+        setError(null);
+        const payload = { name: folderForm.name.trim(), parentId: folderForm.parentId };
+        if (!folderCreateRequest.current || folderCreateRequest.current.name !== payload.name ||
+            folderCreateRequest.current.parentId !== payload.parentId) {
+            folderCreateRequest.current = { ...payload, id: newWorkspaceId() };
+        }
+        const id = folderCreateRequest.current.id;
+        try {
+            const parentId = await resolveFolderParent(payload.parentId);
+            if (getAuthUser()?.id !== owner) return;
+            const folder = await createSharedFolder(payload.name, '', id, parentId);
+            if (getAuthUser()?.id !== owner) return;
+            folderCreateRequest.current = null;
+            setFolderForm(EMPTY_FOLDER_FORM);
+            setShowFolderForm(false);
+            revealFolderPath(parentId);
+            selectLocation(`shared:${folder.id}`);
+            await loadLibrary();
+        } catch {
+            setError('폴더를 만들지 못했습니다. 입력을 보존했으니 다시 시도하세요.');
+        } finally {
+            setIsCreatingFolder(false);
+        }
     };
 
     const handleUpdateFolder = async (key: string) => {
         const folder = workspaceFolders.find(item => `shared:${item.id}` === key);
-        if (!folder || !editingFolderForm.name.trim()) return;
+        if (!folder || !editingFolderForm.name.trim() || isCreatingFolder) return;
+        setIsCreatingFolder(true);
+        setError(null);
         try {
-            await updateWorkspaceFolder(folder, editingFolderForm.name, editingFolderForm.category);
+            const parentId = await resolveFolderParent(editingFolderForm.parentId);
+            if (getAuthUser()?.id !== owner) return;
+            await updateWorkspaceFolder(folder, editingFolderForm.name, parentId);
             setEditingFolderId(null);
+            revealFolderPath(parentId);
             await loadLibrary();
         } catch {
             setError('폴더를 저장하지 못했습니다. 목록을 새로고침하고 다시 시도하세요.');
+        } finally {
+            setIsCreatingFolder(false);
         }
     };
 
@@ -183,7 +251,7 @@ function WorkspaceList({ owner }: { owner: string }) {
         if (!folder) return;
         try {
             await deleteWorkspaceFolder(folder);
-            if (location === key) setLocation('unfiled');
+            if (location === key) selectLocation(folder.parent_id ? `shared:${folder.parent_id}` : 'unfiled');
             await loadLibrary();
         } catch {
             setError('폴더를 삭제하지 못했습니다. 자료는 유지했습니다.');
@@ -226,13 +294,44 @@ function WorkspaceList({ owner }: { owner: string }) {
     });
 
     const selectedFolder = workspaceFolders.find(folder => `shared:${folder.id}` === location);
+    const foldersById = new Map(workspaceFolders.map(folder => [folder.id, folder]));
+    const folderPath = (folderId: string | null) => {
+        const path: SharedFolder[] = [];
+        const visited = new Set<string>();
+        let current = folderId ? foldersById.get(folderId) : undefined;
+        while (current && !visited.has(current.id)) {
+            visited.add(current.id);
+            path.unshift(current);
+            current = current.parent_id ? foldersById.get(current.parent_id) : undefined;
+        }
+        return path;
+    };
+    const folderLabel = (id: string) => folderPath(id).map(folder => folder.name).join(' / ');
+    const revealFolderPath = (parentId: string | null) => {
+        const path = folderPath(parentId);
+        setCollapsedFolderIds(current => {
+            const next = new Set(current);
+            for (const folder of path) next.delete(`shared:${folder.id}`);
+            return next;
+        });
+    };
+    const currentForm = editingFolderId ? editingFolderForm : folderForm;
+    const allowedParents = workspaceFolders.filter(folder =>
+        !editingFolderId || !folderPath(folder.id).some(ancestor => `shared:${ancestor.id}` === editingFolderId));
+    const visibleSubfolders = workspaceFolders.filter(folder =>
+        (selectedFolder ? folder.parent_id === selectedFolder.id : location === 'all' && !folder.parent_id)
+        && folder.name.toLowerCase().includes(search.trim().toLowerCase()));
+    const confirmFolderDelete = (folder: SharedFolder) => {
+        const message = workspaceFolders.some(child => child.parent_id === folder.id)
+            ? '이 폴더를 삭제할까요? 하위 폴더는 한 단계 위로 이동하고, 이 폴더의 파일은 미분류에 남습니다.'
+            : '폴더만 삭제할까요? 자료는 미분류에 남습니다.';
+        if (window.confirm(message)) void handleDeleteFolder(`shared:${folder.id}`);
+    };
     const locationName = selectedFolder?.name ?? ({ recent: '최근 항목', all: '모든 파일', unfiled: '미분류' }[location] ?? '사용할 수 없는 폴더');
     const visibleDocuments = workspaceFiles(documents, notes, [], [], location, search, fileKind, sort, workspaceFolders);
     const selectLocation = (next: string) => {
         setLocation(next); setSearch(''); setFileKind('all');
-        if (window.matchMedia('(max-width: 700px)').matches) {
-            setExplorerOpen(false); explorerToggle.current?.focus();
-        }
+        if (compactExplorer) closeExplorer();
     };
     const handleCreateNote = async (document: Pick<BlockDataProps, 'title' | 'content'> = {
         title: '제목 없음', content: { format: 'markdown', version: 1, markdown: '' },
@@ -338,7 +437,7 @@ function WorkspaceList({ owner }: { owner: string }) {
                 if (event.key === 'Delete') setConfirmingDeleteId(key);
             }}>
             <div role="cell" className="canvas-file-main">
-                {pending ? <Loader2 size={19} className="canvas-loading-icon" /> : note ? <FileText size={19} aria-hidden="true" /> : <PanelsTopLeft size={19} aria-hidden="true" />}
+                {pending ? <Loader2 size={19} className="canvas-loading-icon" /> : note ? <FileText size={19} aria-hidden="true" /> : <Palette size={19} aria-hidden="true" />}
                 {pending ? <div role="status"><strong>{document.title}</strong><small>서버에 만드는 중</small></div>
                     : editingCanvasId === key ? <div className="canvas-inline-rename">
                         <input aria-label={`${name} 이름`} value={editingCanvasTitle} onChange={event => setEditingCanvasTitle(event.target.value)}
@@ -354,7 +453,7 @@ function WorkspaceList({ owner }: { owner: string }) {
                     <select aria-label={`${document.title} 이동`} disabled={!!movingCanvasId}
                         value={folder ? `shared:${folder.id}` : ''}
                         onChange={event => void moveFile(document.kind, document.id, event.target.value)}>
-                        <option value="">미분류</option>{workspaceFolders.map(folder => <option key={folder.id} value={`shared:${folder.id}`}>{folder.category || '카테고리 없음'} / {folder.name}</option>)}
+                        <option value="">미분류</option>{workspaceFolders.map(folder => <option key={folder.id} value={`shared:${folder.id}`}>{folderLabel(folder.id)}</option>)}
                     </select>
                     <button aria-label={`${document.title} 이름 수정`} title="이름 수정" onClick={() => beginRename(document)}><Pencil size={15} /></button>
                     <button aria-label={`${document.title} 삭제`} title={`${name} 삭제`} onClick={() => setConfirmingDeleteId(key)}><Trash2 size={15} /></button>
@@ -367,25 +466,49 @@ function WorkspaceList({ owner }: { owner: string }) {
     };
 
     const topbarActions: WorkspaceMenuAction[] = [
-        { label: '새 캔버스', icon: <PanelsTopLeft size={19} aria-hidden="true" />, run: () => void handleCreateCanvas(), disabled: isCreating },
+        { label: '새 캔버스', icon: <Palette size={19} aria-hidden="true" />, run: () => void handleCreateCanvas(), disabled: isCreating },
         { label: '새 노트', icon: <FilePlus2 size={19} aria-hidden="true" />, run: () => void handleCreateNote(), disabled: isCreating },
         { label: '새 코드 파일', icon: <FileCode2 size={19} aria-hidden="true" />, run: () => setCodeDialog(true), disabled: isCreating },
         { label: '코드 파일 가져오기', icon: <Upload size={19} aria-hidden="true" />, run: () => codeInput.current?.click(), disabled: isCreating },
-        { label: '새 폴더', icon: <FolderPlus size={18} aria-hidden="true" />, run: () => {
-            folderCreateRequest.current = null;
-            setShowFolderForm(value => !value);
-            setEditingFolderId(null);
-        } },
+        { label: '새 폴더', icon: <FolderPlus size={18} aria-hidden="true" />, run: () => openFolderForm(selectedFolder?.id ?? null), disabled: isCreatingFolder },
     ];
+
+    const explorerContents = <>
+        <div className="workspace-explorer-heading"><span>탐색기</span><div className="canvas-explorer-heading-actions">{compactExplorer && <button ref={explorerClose} type="button" aria-label="탐색기 닫기" onClick={closeExplorer}><X size={19} aria-hidden="true" /></button>}<button aria-label="목록 새로고침" onClick={() => void loadLibrary()}><RefreshCw size={15} /></button></div></div>
+        <nav aria-label="작업 공간 위치">
+            {([['recent', '최근 항목', Clock3], ['all', '모든 파일', PanelsTopLeft], ['unfiled', '미분류', Files]] as const).map(([id, label, Icon]) =>
+                <button key={id} aria-current={location === id ? 'page' : undefined} onClick={() => selectLocation(id)}><Icon size={17} /><span>{label}</span></button>)}
+        </nav>
+        <div role="tree" aria-label="폴더" onKeyDown={event => {
+            const target = event.target as HTMLElement;
+            if (target.getAttribute('role') !== 'treeitem') return;
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+            const index = items.indexOf(target);
+            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                event.preventDefault();items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+            }
+            const id = target.dataset.folder;
+            if (id && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                event.preventDefault(); setCollapsedFolderIds(current => { const next = new Set(current); if (event.key === 'ArrowLeft') next.add(id); else next.delete(id); return next; });
+            }
+        }}>
+            <SharedFolderTree folders={workspaceFolders} notes={notes} canvases={documents} selected={location}
+                collapsed={id => collapsedFolderIds.has(id)} select={selectLocation} toggle={toggleFolder}
+                open={(kind, id) => navigate(`/${kind === 'note' ? 'blog' : 'canvas'}/${id}`)}
+                edit={openFolderEditor} remove={confirmFolderDelete} createChild={folder => openFolderForm(folder.id)}
+                move={(folder, kind, id) => void moveFile(kind, id, `shared:${folder.id}`)} busy={!!movingCanvasId} />
+        </div>
+    </>;
 
     return <section className="canvas-library workspace-surface" data-testid="canvas-explorer" data-unified="true" aria-label="노트와 캔버스 작업 공간" onKeyDown={event => {
         if (event.key !== 'Escape') return;
         if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
         const menu = event.currentTarget.querySelector<HTMLDetailsElement>('details[open]');
         if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); }
+        else if (compactExplorer && explorerOpen) { event.preventDefault(); closeExplorer(); }
     }}>
         <header className="workspace-document-bar canvas-library-topbar">
-            <button ref={explorerToggle} aria-label="탐색기 토글" aria-expanded={explorerOpen} aria-controls="canvas-folder-explorer" onClick={() => setExplorerOpen(open => !open)}><PanelLeft size={19} /></button>
+            <button ref={explorerToggle} aria-label="탐색기 토글" aria-expanded={explorerOpen} aria-controls="canvas-folder-explorer" onClick={() => setExplorerOpen(open => !open)}><Menu size={19} aria-hidden="true" /></button>
             <h1 className="workspace-bar-title">작업 공간</h1>
             <WorkspaceActionButtons actions={topbarActions} />
             <WorkspaceActionMenu label="작업 공간 더보기" triggerClassName="canvas-topbar-overflow" icon={<Ellipsis size={19} aria-hidden="true" />}
@@ -396,64 +519,60 @@ function WorkspaceList({ owner }: { owner: string }) {
             }} />
         </header>
         <div className="canvas-library-body">
-            <aside id="canvas-folder-explorer" className={`workspace-explorer-panel canvas-explorer ${explorerOpen ? 'is-open' : ''}`} aria-label="파일 탐색기">
-                <div className="workspace-explorer-heading"><span>탐색기</span><button aria-label="목록 새로고침" onClick={() => void loadLibrary()}><RefreshCw size={15} /></button></div>
-                <nav aria-label="작업 공간 위치">
-                    {([['recent', '최근 항목', Clock3], ['all', '모든 파일', PanelsTopLeft], ['unfiled', '미분류', Files]] as const).map(([id, label, Icon]) =>
-                        <button key={id} aria-current={location === id ? 'page' : undefined} onClick={() => selectLocation(id)}><Icon size={17} /><span>{label}</span></button>)}
-                </nav>
-                <div role="tree" aria-label="폴더" onKeyDown={event => {
-                    const target = event.target as HTMLElement;
-                    if (target.getAttribute('role') !== 'treeitem') return;
-                    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]'));
-                    const index = items.indexOf(target);
-                    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-                        event.preventDefault();items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
-                    }
-                    const id = target.dataset.folder;
-                    if (id && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-                        event.preventDefault(); setCollapsedFolderIds(current => { const next = new Set(current); if (event.key === 'ArrowLeft') next.add(id); else next.delete(id); return next; });
-                    }
-                }}>
-                    <SharedFolderTree folders={workspaceFolders} notes={notes} canvases={documents} selected={location}
-                        collapsed={id => collapsedFolderIds.has(id)} select={selectLocation} toggle={toggleFolder}
-                        open={(kind, id) => navigate(`/${kind === 'note' ? 'blog' : 'canvas'}/${id}`)}
-                        edit={folder => { setEditingFolderId(`shared:${folder.id}`); setEditingFolderForm({ name: folder.name, category: folder.category }); setShowFolderForm(false); }}
-                        remove={folder => { if (window.confirm('폴더만 삭제할까요? 자료는 미분류에 남습니다.')) void handleDeleteFolder(`shared:${folder.id}`); }}
-                        move={(folder, kind, id) => void moveFile(kind, id, `shared:${folder.id}`)} busy={!!movingCanvasId} />
-                </div>
+            <aside id="canvas-folder-explorer" className={`workspace-explorer-panel canvas-explorer ${explorerOpen ? 'is-open' : ''}`}
+                data-overlay={compactExplorer} aria-label="파일 탐색기">
+                {explorerContents}
             </aside>
-            <main className="canvas-library-content" aria-label="노트와 캔버스 파일 목록" onDragOver={event => event.preventDefault()} onDrop={event => { if (location === 'unfiled') void handleDropOnUnfiled(event); }}>
+            <WorkspaceTabBar />
+            <main className="canvas-library-content" inert={compactExplorer && explorerOpen} aria-label="노트와 캔버스 파일 목록" onDragOver={event => event.preventDefault()} onDrop={event => { if (location === 'unfiled') void handleDropOnUnfiled(event); }}>
                 <div className="canvas-location-toolbar">
-                    <h2 title={locationName}>{locationName}</h2>
+                    <h2 title={selectedFolder ? folderLabel(selectedFolder.id) : locationName}>{locationName}</h2>
                     <label className="canvas-search"><Search size={16} /><input aria-label="노트와 캔버스 검색" placeholder="파일 검색" value={search} onChange={event => setSearch(event.target.value)} /></label>
                     <select aria-label="파일 종류" value={fileKind} onChange={event => setFileKind(event.target.value as typeof fileKind)}><option value="all">전체</option><option value="note">노트</option><option value="canvas">캔버스</option></select>
                     <select aria-label="파일 정렬" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="recent">수정순</option><option value="title">이름순</option></select>
                     {selectedFolder && <details className="canvas-folder-menu"><summary aria-label="현재 폴더 동작"><Ellipsis size={18} /></summary><div>
                         <button onClick={event => {
                             event.currentTarget.closest('details')?.removeAttribute('open');
-                            setEditingFolderId(location);
-                            setEditingFolderForm({ name: selectedFolder.name, category: selectedFolder.category });
-                            setShowFolderForm(false);
-                        }}>폴더 이름·카테고리 변경</button>
-                        <button onClick={() => { if (window.confirm('폴더만 삭제할까요? 자료는 미분류에 남습니다.')) void handleDeleteFolder(location); }}>폴더만 삭제 (자료 유지)</button>
+                            openFolderForm(selectedFolder.id);
+                        }}>하위 폴더 만들기</button>
+                        <button onClick={event => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            openFolderEditor(selectedFolder);
+                        }}>폴더 이름·위치 변경</button>
+                        <button onClick={event => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            confirmFolderDelete(selectedFolder);
+                        }}>폴더만 삭제 (자료 유지)</button>
                     </div></details>}
                 </div>
                 {(showFolderForm || editingFolderId) && <form className="canvas-folder-form" onSubmit={event => { event.preventDefault(); void (editingFolderId ? handleUpdateFolder(editingFolderId) : handleCreateFolder()); }}>
                     <strong>{editingFolderId ? '폴더 수정' : '새 폴더'}</strong>
-                    <input aria-label="폴더 카테고리" placeholder="카테고리" value={editingFolderId ? editingFolderForm.category : folderForm.category} onChange={event => (editingFolderId ? setEditingFolderForm : setFolderForm)(current => ({ ...current, category: event.target.value }))} />
-                    <input aria-label="폴더 이름" placeholder="폴더 이름" autoFocus value={editingFolderId ? editingFolderForm.name : folderForm.name} onChange={event => (editingFolderId ? setEditingFolderForm : setFolderForm)(current => ({ ...current, name: event.target.value }))} />
-                    <button type="submit" disabled={isCreatingFolder || !(editingFolderId ? editingFolderForm.name : folderForm.name).trim()}>{editingFolderId ? '폴더 저장' : '폴더 만들기'}</button>
+                    <label>상위 폴더
+                        <select aria-label="상위 폴더" value={currentForm.parentId ?? ''} disabled={isCreatingFolder}
+                            onChange={event => (editingFolderId ? setEditingFolderForm : setFolderForm)(current => ({ ...current, parentId: event.target.value || null }))}>
+                            <option value="">최상위</option>
+                            {allowedParents.map(folder => <option key={folder.id} value={folder.id}>{folderLabel(folder.id)}</option>)}
+                        </select>
+                    </label>
+                    <input aria-label="폴더 이름" placeholder="폴더 이름" autoFocus value={currentForm.name} disabled={isCreatingFolder}
+                        onChange={event => (editingFolderId ? setEditingFolderForm : setFolderForm)(current => ({ ...current, name: event.target.value }))} />
+                    <button type="submit" disabled={isCreatingFolder || !currentForm.name.trim()}>{editingFolderId ? '폴더 저장' : '폴더 만들기'}</button>
                     <button type="button" onClick={() => { setShowFolderForm(false); setEditingFolderId(null); }}>취소</button>
                 </form>}
                 {location.startsWith('shared:')&&!selectedFolder&&!isLoading&&<p role="status">선택한 폴더를 찾을 수 없습니다. 원본 자료는 유지되며 미분류에서 확인할 수 있습니다.</p>}
                 {error && <div className="canvas-library-error" role="alert">{error}<button onClick={() => void loadLibrary()}>다시 시도</button></div>}
                 {isLoading ? <div className="canvas-library-empty" role="status"><Loader2 size={22} className="canvas-loading-icon" />파일을 불러오는 중…</div> : <section data-testid={location === 'recent' ? 'canvas-recent-section' : 'canvas-folder-section'}>
+                    {visibleSubfolders.length > 0 && <nav className="canvas-subfolders" aria-label={selectedFolder ? '하위 폴더' : '최상위 폴더'}>
+                        {visibleSubfolders.map(folder => <button key={folder.id} type="button" onClick={() => {
+                            revealFolderPath(folder.parent_id ?? null);
+                            selectLocation(`shared:${folder.id}`);
+                        }}><Folder size={17} aria-hidden="true" /><span>{folder.name}</span></button>)}
+                    </nav>}
                     <div role="table" aria-label={`${locationName} 파일`} className="canvas-files-table">
                         <div role="row" className="canvas-files-heading"><span role="columnheader">이름</span><span role="columnheader" className="canvas-file-date">수정한 날짜</span><span role="columnheader" className="canvas-file-kind">유형</span><span role="columnheader">위치 · 동작</span></div>
                         <div role="rowgroup">{visibleDocuments.map(canvasRow)}</div>
                     </div>
-                    {visibleDocuments.length === 0 && <div className="canvas-library-empty"><Folder size={35} strokeWidth={1.2} /><h3>{search ? '일치하는 파일이 없습니다.' : '이 위치에 파일이 없습니다.'}</h3><p>{search ? '다른 이름으로 검색해 보세요.' : '새 노트·캔버스를 만들거나 폴더로 이동해 보세요.'}</p></div>}
+                    {visibleDocuments.length === 0 && visibleSubfolders.length === 0 && <div className="canvas-library-empty"><Folder size={35} strokeWidth={1.2} /><h3>{search ? '일치하는 파일이 없습니다.' : '이 위치에 파일이 없습니다.'}</h3><p>{search ? '다른 이름으로 검색해 보세요.' : '새 노트·캔버스를 만들거나 폴더로 이동해 보세요.'}</p></div>}
                 </section>}
                 <footer className="canvas-library-status">{visibleDocuments.length}개 항목</footer>
             </main>

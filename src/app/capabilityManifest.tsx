@@ -15,14 +15,13 @@ const lazyRoute = (loader: () => Promise<RouteModule>) => {
 const routes = {
   library: lazyRoute(() => import('../pages/LibraryPage/index.tsx')),
   home: lazyRoute(() => import('./routers/Home/route.tsx')),
-  blog: lazyRoute(() => import('./routers/Blog/index.tsx')),
   blogDetail: lazyRoute(() => import('./routers/BlogDetail/index.tsx')),
   social: lazyRoute(() => import('./routers/Social/index.tsx')),
   agent: lazyRoute(() => import('./routers/Agent/index.tsx')),
   login: lazyRoute(() => import('./routers/Login/route.tsx')),
   signup: lazyRoute(() => import('./routers/SignUp/routes.tsx')),
-  canvas: lazyRoute(() => import('./routers/Canvas/route.tsx')),
-  canvasList: lazyRoute(() => import('./routers/Canvas/list.tsx')),
+  canvas: lazyRoute(() => import('../pages/CanvasPage/index.tsx')),
+  workspace: lazyRoute(() => import('../pages/WorkspacePage/index.tsx')),
   workspacePdf: lazyRoute(() => import('../pages/LibraryPage/WorkspacePdf.tsx')),
   workspaceTerminal: lazyRoute(() => import('../pages/WorkspaceTerminal/index.tsx')),
   planner: lazyRoute(() => import('./routers/Planner/route.tsx')),
@@ -77,7 +76,7 @@ export const capabilityManifest: Capability[] = [
       {
         path: '/blog',
         children: [
-          { index: true, element: routes.blog },
+          { index: true, element: routes.workspace },
           { path: ':noteId', element: routes.blogDetail },
         ],
       },
@@ -89,9 +88,8 @@ export const capabilityManifest: Capability[] = [
     nav: true,
     enabled: true,
     protected: true,
-    // /canvas = 캔버스 목록, /canvas/:canvasId = 해당 캔버스 편집기(멀티 캔버스 URL 구분).
     routes: [
-      { path: '/canvas', element: routes.canvasList },
+      { path: '/canvas', element: routes.workspace },
       { path: '/canvas/:canvasId', element: routes.canvas },
       { path: '/canvas/pdf/:bookId', element: routes.workspacePdf },
       { path: WORKSPACE_TERMINAL_PATH, element: routes.workspaceTerminal },
@@ -125,7 +123,7 @@ export const capabilityManifest: Capability[] = [
   {
     id: 'agent',
     label: 'AI 에이전트',
-    nav: true,
+    nav: false,
     enabled: true,
     protected: true,
     routes: [{ path: '/agent', element: routes.agent }],

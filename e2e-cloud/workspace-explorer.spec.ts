@@ -34,12 +34,20 @@ test('explorer folder CRUD, keyboard rename, moving files and deleting only a fo
   await expect(page.getByRole('table', { name: '최근 항목 파일' })).toBeVisible();
   await expect(page.locator('.canvas-library article')).toHaveCount(0);
   await page.getByRole('button', { name: '새 폴더', exact: true }).click();
-  await page.getByLabel('폴더 카테고리', { exact: true }).fill('개인 작업');
   await page.getByLabel('폴더 이름', { exact: true }).fill('Workspace folder');
   const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/canvas/workspace-folders'));
   await page.getByRole('button', { name: '폴더 만들기', exact: true }).click();
   const folder = await (await created).json(); folderIds.push(folder.id);
   await expect(page.locator(`[data-folder="shared:${folder.id}"]`)).toContainText('Workspace folder');
+  await page.getByLabel('현재 폴더 동작', { exact: true }).click();
+  await page.getByRole('button', { name: '하위 폴더 만들기', exact: true }).click();
+  await expect(page.getByLabel('상위 폴더', { exact: true })).toHaveValue(folder.id);
+  await page.getByLabel('폴더 이름', { exact: true }).fill('Child folder');
+  const childCreated = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/canvas/workspace-folders'));
+  await page.getByRole('button', { name: '폴더 만들기', exact: true }).click();
+  const child = await (await childCreated).json(); folderIds.push(child.id);
+  expect(child.parent_id).toBe(folder.id);
+  await expect(page.getByRole('treeitem', { name: /Child folder/ })).toHaveAttribute('aria-level', '2');
   await page.getByRole('button', { name: '모든 파일', exact: true }).click();
   const row = page.locator('[role="row"][data-pending="false"]').filter({ hasText: 'Explorer file' });
   await row.focus(); await row.press('F2');
@@ -58,7 +66,7 @@ test('explorer folder CRUD, keyboard rename, moving files and deleting only a fo
   await expect(page.getByRole('table', { name: 'Workspace folder 파일' }).getByRole('button', { name: 'Renamed explorer file', exact: true })).toBeVisible();
   await page.getByLabel('현재 폴더 동작', { exact: true }).click();
   await expect(page.locator('.canvas-folder-menu')).toHaveAttribute('open', '');
-  await page.getByRole('button', { name: '폴더 이름·카테고리 변경', exact: true }).click();
+  await page.getByRole('button', { name: '폴더 이름·위치 변경', exact: true }).click();
   await expect(page.locator('.canvas-folder-menu')).not.toHaveAttribute('open', '');
   await page.getByLabel('폴더 이름', { exact: true }).fill('Renamed folder');
   await page.getByRole('button', { name: '폴더 저장', exact: true }).click();
@@ -67,6 +75,7 @@ test('explorer folder CRUD, keyboard rename, moving files and deleting only a fo
   page.once('dialog', d => d.accept());
   await page.getByRole('button', { name: '폴더만 삭제 (자료 유지)', exact: true }).click();
   await expect(page.getByRole('table', { name: '미분류 파일' }).getByRole('button', { name: 'Renamed explorer file', exact: true })).toBeVisible();
+  await expect(page.getByRole('treeitem', { name: /Child folder/ })).toHaveAttribute('aria-level', '1');
   const remaining = await (await request.get(`${api}/api/canvas/documents`, { headers: headers() })).json();
   expect(remaining.some((document: { id: string }) => document.id === id)).toBeTruthy();
   await page.getByLabel('Renamed explorer file 삭제', { exact: true }).click();

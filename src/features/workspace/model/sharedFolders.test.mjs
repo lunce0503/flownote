@@ -78,3 +78,36 @@ test('an unexpected API shape fails closed instead of converting a health respon
  assert.throws(()=>parseSharedFolders({status:'UP'}));assert.throws(()=>parseSharedFolders([{id:'bad',note_ids:[],canvas_ids:[],revision:1}]));
  const id='33333333-3333-4333-8333-333333333333';assert.equal(parseSharedFolders([{id,name:'공통',category:'수학',note_ids:[],canvas_ids:[],revision:1}]).length,1);
 });
+
+test('nested device folders preserve descendants and direct files when a parent is deleted', () => {
+  const workspace = createDeviceWorkspace();
+  workspace.notes.push({ id: 'note-a' });
+  workspace.noteFolders.push({ id: 'legacy-a', name: 'Legacy', category: 'Old group', note_ids: ['note-a'] });
+  const path = '/api/canvas/workspace-folders';
+  const root = handleDeviceRequest(workspace, 'POST', path, {
+    id: 'device-root', legacy_kind: 'note', legacy_id: 'legacy-a',
+  });
+  const child = handleDeviceRequest(workspace, 'POST', path, { id: 'device-child', name: 'Child', parent_id: root.id });
+  const grandchild = handleDeviceRequest(workspace, 'POST', path, { id: 'device-grandchild', name: 'Grandchild', parent_id: child.id });
+  assert.equal(grandchild.parent_id, child.id);
+  assert.deepEqual(root.note_ids, ['note-a']);
+  assert.throws(() => handleDeviceRequest(workspace, 'PATCH', path + '/' + root.id, { name: 'Root', parent_id: grandchild.id }), /상위 폴더/);
+  assert.throws(() => handleDeviceRequest(workspace, 'POST', path, { name: 'Orphan', parent_id: 'device-missing' }), /찾을 수 없습니다/);
+  handleDeviceRequest(workspace, 'DELETE', path + '/' + child.id);
+  assert.equal(grandchild.parent_id, root.id);
+  handleDeviceRequest(workspace, 'DELETE', path + '/' + root.id);
+  assert.equal(grandchild.parent_id, null);
+  assert.deepEqual(workspace.notes, [{ id: 'note-a' }]);
+});
+
+test('device sync remaps parent IDs and sends ancestors before children', () => {
+  const state = createDeviceWorkspace();
+  const path = '/api/canvas/workspace-folders';
+  const parent = handleDeviceRequest(state, 'POST', path, { id: 'device-z', name: 'Parent' });
+  const child = handleDeviceRequest(state, 'POST', path, { id: 'device-a', name: 'Child', parent_id: parent.id });
+  state.workspaceFolders.reverse();
+  let sequence = 0;
+  const plan = buildDeviceSyncPlan(state, createDeviceWorkspace(), 'hierarchy', () => `server-${++sequence}`);
+  assert.deepEqual(plan.operations.map(operation => operation.itemId), [plan.idMap[parent.id], plan.idMap[child.id]]);
+  assert.equal(plan.operations[1].value.parent_id, plan.idMap[parent.id]);
+});

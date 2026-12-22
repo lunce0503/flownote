@@ -86,7 +86,7 @@ test('canvas drawing persists through a reload using cloud services only', async
   await expect(surface).toHaveAttribute('data-ready', 'true');
   await expect.poll(() => page.getByTestId('canvas-viewport-status').evaluate((element) => getComputedStyle(element).position), {
     message: 'The deployed canvas stylesheet must be active before pointer input is tested',
-  }).toBe('fixed');
+  }).toBe('absolute');
   await expect(page.getByTestId('canvas-render-surface')).toHaveAttribute('data-visible-line-count', '0');
   await page.waitForTimeout(1000);
   const box = await surface.boundingBox();
@@ -129,7 +129,7 @@ test('canvas controls expose pen colors on demand and keep status overlays compa
     const rect = element.getBoundingClientRect();
     return { position: getComputedStyle(element).position, left: rect.left, bottom: innerHeight - rect.bottom };
   });
-  expect(placement.position).toBe('fixed');
+  expect(placement.position).toBe('absolute');
   expect(placement.left).toBeLessThanOrEqual(16);
   expect(placement.bottom).toBeLessThanOrEqual(16);
 });
@@ -250,14 +250,14 @@ test('copied elements can be pasted after moving to another canvas', async ({ pa
     for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 5 });
     await page.mouse.up();
     await expect(page.getByLabel('선택 영역')).toContainText(/선택 [1-9]/);
-    await page.getByTitle('선택 영역 복사하기').click();
+    await page.getByRole('button', { name: '선택 영역 복사하기', exact: true }).click();
 
     await page.getByTestId('canvas-library-button').filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/canvas$/);
     await page.getByTestId('canvas-recent-section').getByRole('button', { name: targetTitle, exact: true }).click();
     await expect(page.getByTestId('canvas-input-surface')).toHaveAttribute('data-ready', 'true');
     await page.getByRole('button', { name: '올가미', exact: true }).filter({ visible: true }).click();
-    await page.getByTitle('복사한 선택 영역 붙여넣기').click();
+    await page.getByRole('button', { name: '복사한 선택 영역 붙여넣기', exact: true }).click();
     await expect(page.getByTestId('canvas-render-surface')).not.toHaveAttribute('data-visible-line-count', '0');
     await expect.poll(async () => {
       const response = await request.get(`${api}/api/canvas/load?canvasId=${targetCanvasId}`, { headers: headers() });
@@ -455,4 +455,77 @@ test('planner saves several weekday/time periods in cloud staging', async ({ pag
   await expect(page.getByRole('list', { name: '주간 일정 목록' }).getByRole('listitem')).toHaveCount(2);
   const response = await request.get(`${api}/api/schedule-items`, { headers: headers() });
   expect(response.ok()).toBeTruthy();
+});
+
+test('canvas text boxes render imported HTML, Markdown, SVG, and conversation cards after reload', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const created = await request.post(`${api}/api/canvas/documents`, {
+    headers: headers(), data: { title: 'Synthetic canvas text imports' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const id = (await created.json()).id;
+  const remoteImageRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/canvas-text-import-image.png') remoteImageRequests.push(request.url());
+  });
+  try {
+    await page.goto(`${web}/canvas/${id}`);
+    const surface = page.getByTestId('canvas-input-surface');
+    await expect(surface).toHaveAttribute('data-ready', 'true');
+    const addFile = async (name: string, mimeType: string, contents: string, x: number, y: number) => {
+      await page.getByRole('button', { name: '텍스트', exact: true }).click();
+      await surface.click({ position: { x, y } });
+      const editor = page.getByTestId('canvas-text-box-editor');
+      const chooser = page.waitForEvent('filechooser');
+      await editor.getByRole('button', { name: '텍스트 상자에 파일 추가' }).click();
+      await (await chooser).setFiles({ name, mimeType, buffer: Buffer.from(contents) });
+      await expect(editor).toBeHidden();
+    };
+
+    await addFile('text.html', 'text/html', '<h2>HTML document</h2><table><tr><td>HTML cell</td></tr></table><img src="/canvas-text-import-image.png" alt="Image description"><script>0</script>', 80, 240);
+    const bounds = await surface.boundingBox();
+    expect(bounds).not.toBeNull();
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['# Markdown document\n\n- **Markdown item**'], 'text.md', { type: 'text/markdown' }));
+      return data;
+    });
+    const drag = { dataTransfer: transfer, clientX: bounds!.x + 560, clientY: bounds!.y + 140 };
+    await surface.dispatchEvent('dragover', drag);
+    await expect(page.getByTestId('canvas-file-drop-target')).toContainText('새 텍스트 상자 만들기');
+    await surface.dispatchEvent('drop', drag);
+    await expect(page.getByTestId('canvas-rich-text-box').getByRole('heading', { name: 'Markdown document' })).toBeVisible();
+    await expect(page.getByTestId('canvas-file-drop-target')).toBeHidden();
+    await transfer.dispose();
+    await addFile('chat.json', 'application/json', JSON.stringify({
+      title: 'Conversation document',
+      messages: [{ role: 'user', content: 'Saved question' }, { role: 'assistant', content: 'Saved answer' }],
+    }), 560, 460);
+    await addFile('diagram.svg', 'image/svg+xml',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><title>SVG file</title><rect width="120" height="80"/><image href="/canvas-text-import-image.png"/></svg>',
+      80, 560);
+
+    await expect.poll(async () => {
+      const response = await request.get(`${api}/api/canvas/load?canvasId=${id}`, { headers: headers() });
+      if (!response.ok()) return 0;
+      return (await response.json()).textBoxes?.filter((box: { format?: string }) => box.format).length;
+    }).toBe(4);
+    await page.reload();
+    const cards = page.getByTestId('canvas-rich-text-box');
+    await expect(cards.getByRole('heading', { name: 'HTML document' })).toBeVisible();
+    await expect(cards.getByRole('cell', { name: 'HTML cell' })).toBeVisible();
+    await expect(cards.getByText('Markdown item')).toBeVisible();
+    await expect(cards.getByText('Saved answer')).toBeVisible();
+    await expect(cards.locator('script, iframe')).toHaveCount(0);
+    const diagram = cards.getByRole('img', { name: 'SVG file' });
+    await expect(diagram).toBeVisible();
+    await expect(cards.locator('img')).toHaveCount(1);
+    const diagramSource = decodeURIComponent((await diagram.getAttribute('src')) ?? '');
+    expect(diagramSource).toContain('<rect');
+    expect(diagramSource).not.toContain('<image');
+    expect(remoteImageRequests).toEqual([]);
+  } finally {
+    const response = await request.delete(`${api}/api/canvas/documents/${id}`, { headers: headers() });
+    expect(response.ok()).toBeTruthy();
+  }
 });

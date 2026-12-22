@@ -242,7 +242,7 @@ const PlannerWeeklyBoard = ({ items, today, onSave, onDelete }: Props) => {
             value={form.title}
             onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
             placeholder="일정 이름"
-            className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-black outline-none focus:border-black"
+            className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-black outline-none"
           />
           {editingId ? (
             <>
@@ -270,7 +270,7 @@ const PlannerWeeklyBoard = ({ items, today, onSave, onDelete }: Props) => {
                   aria-label="시작 시간"
                   value={form.startTime}
                   onChange={(event) => setForm((current) => ({ ...current, startTime: event.target.value }))}
-                  className="min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none focus:border-black"
+                  className="min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none"
                 />
                 <input
                   type="time"
@@ -278,7 +278,7 @@ const PlannerWeeklyBoard = ({ items, today, onSave, onDelete }: Props) => {
                   aria-label="종료 시간"
                   value={form.endTime}
                   onChange={(event) => setForm((current) => ({ ...current, endTime: event.target.value }))}
-                  className="min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none focus:border-black"
+                  className="min-w-0 rounded-md border border-neutral-200 bg-white px-2 py-1.5 text-sm text-black outline-none"
                 />
               </div>
             </>

@@ -32,9 +32,12 @@ export type ImageElement = {
     status?: CanvasElementStatus; // 상태 추가
 };
 
+export type CanvasTextFormat = 'markdown' | 'html' | 'svg';
+
 export type TextBoxElement = {
     id: string;
     text: string;
+    format?: CanvasTextFormat;
     x: number;
     y: number;
     width: number;

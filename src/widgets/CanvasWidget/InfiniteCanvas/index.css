@@ -73,3 +73,11 @@
 .canvas-touch-root canvas[data-hide-tool-cursor="true"] {
   cursor: none !important;
 }
+
+.canvas-background {
+  background-color: #fafaf9;
+}
+
+.canvas-background[data-dot-grid="true"] {
+  background-image: radial-gradient(circle, #c9c5bf 1px, transparent 1.25px);
+}

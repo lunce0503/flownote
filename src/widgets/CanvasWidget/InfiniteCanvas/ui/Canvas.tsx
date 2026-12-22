@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Loader2, X } from "lucide-react";
+import { Crosshair, Loader2, X, ZoomIn } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { useCanvasState } from "@/features/canvas";
 import { APPLE_PENCIL_DOUBLE_TAP_EVENT, nextApplePencilTool } from "@/features/canvas";
@@ -11,6 +11,7 @@ import { useCanvasRendering } from "@/features/canvas";
 import { useCanvasHistory } from "@/features/canvas";
 import { useLineStreaming } from "@/features/canvas";
 import {
+    CANVAS_DOT_GRID_STORAGE_KEY,
     CANVAS_ERASER_IMAGES_STORAGE_KEY,
     CANVAS_ERASER_LINES_STORAGE_KEY,
     CANVAS_ERASER_TEXT_BOXES_STORAGE_KEY,
@@ -29,7 +30,7 @@ import {
     getLassoSelectionCount,
     type LassoSelection,
 } from "@/features/canvas";
-import { getAutoTextBoxSize } from "@/features/canvas";
+import { applyCanvasTextImport, getAutoTextBoxSize, getCanvasDroppedFiles, hasCanvasFileDrag, isCanvasRichTextBox, readCanvasTextFile, type CanvasTextImport } from "@/features/canvas";
 import { isPdfFile, renderPdfPagesToImageFiles } from "@/features/canvas";
 import type { CanvasDocumentSummary, Point, TextBoxElement } from "@/entities/canvas";
 import { getCanvasDocuments, updateCanvasDocument } from "@/entities/canvas";
@@ -43,6 +44,9 @@ import { Toolbar } from "./Toolbar";
 import { CanvasPlannerSuggestions } from "./CanvasPlannerSuggestions";
 import { CanvasPdfReader } from "./CanvasPdfReader";
 import { CanvasToolPointer } from "./CanvasToolPointer";
+import { CanvasRichText } from "./CanvasRichText";
+import { CanvasTextBoxEditor } from "./CanvasTextBoxEditor";
+import "./canvas-rich-text.css";
 import "../index.css";
 
 const isEditableKeyboardTarget = (target: EventTarget | null) => {
@@ -196,8 +200,10 @@ const Canvas = () => {
     const [penColor, setPenColor] = useState(() => localStorage.getItem(CANVAS_PEN_COLOR_STORAGE_KEY) || DEFAULT_PEN_COLOR);
     const [editingTextBoxId, setEditingTextBoxId] = useState<string | null>(null);
     const [editingTextValue, setEditingTextValue] = useState("");
+    const [fileDropTarget, setFileDropTarget] = useState<string | null | undefined>(undefined);
     const editingTextBoxSnapshotRef = useRef<TextBoxElement | null>(null);
     const skipTextBlurCommitRef = useRef(false);
+    const [showDotGrid, setShowDotGrid] = useLocalStorageBoolean(CANVAS_DOT_GRID_STORAGE_KEY, true);
     const [isCanvasSettingsVisible, setIsCanvasSettingsVisible] = useState(false);
     const [isPlannerSuggestionsVisible, setIsPlannerSuggestionsVisible] = useState(false);
     const [isPdfReaderVisible, setIsPdfReaderVisible] = useState(false);
@@ -236,6 +242,11 @@ const Canvas = () => {
         [editingTextBoxId, textBoxes],
     );
 
+    const richTextBoxes = useMemo(() => textBoxes
+        .filter(isCanvasRichTextBox)
+        .filter(box => box.status !== "deleted" && box.id !== editingTextBoxId)
+        .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)), [editingTextBoxId, textBoxes]);
+
     const loadCanvasDocuments = useCallback(async () => {
         try {
             setCanvasDocuments(await getCanvasDocuments());
@@ -245,8 +256,11 @@ const Canvas = () => {
     }, []);
 
     useEffect(() => {
-        redrawWith(renderLines, images, textBoxes);
-    }, [images, redrawWith, renderLines, textBoxes]);
+        const visibleTextBoxes = editingTextBoxId
+            ? textBoxes.filter((textBox) => textBox.id !== editingTextBoxId)
+            : textBoxes;
+        redrawWith(renderLines, images, visibleTextBoxes);
+    }, [editingTextBoxId, images, redrawWith, renderLines, textBoxes]);
 
     useEffect(() => {
         selectedCanvasIdRef.current = selectedCanvasId;
@@ -480,7 +494,7 @@ const Canvas = () => {
 
         setTextBoxes((prev) => prev.map((textBox) => {
             if (textBox.id !== editingTextBoxId) return textBox;
-            const nextSize = getAutoTextBoxSize(value, textBox);
+            const nextSize = isCanvasRichTextBox(textBox) ? textBox : getAutoTextBoxSize(value, textBox);
             return {
                 ...textBox,
                 text: value,
@@ -491,12 +505,13 @@ const Canvas = () => {
         }));
     };
 
-    const commitTextBoxEdit = () => {
+    const commitTextBoxEdit = (imported?: CanvasTextImport) => {
         if (!editingTextBoxId) return;
-        const nextText = editingTextValue.trimEnd();
+        const nextText = imported?.text ?? editingTextValue.trimEnd();
         setTextBoxes((prev) => prev.flatMap((textBox) => {
             if (textBox.id !== editingTextBoxId) return [textBox];
-            const nextSize = getAutoTextBoxSize(nextText, textBox);
+            if (imported) return [applyCanvasTextImport(textBox, imported)];
+            const nextSize = isCanvasRichTextBox(textBox) ? textBox : getAutoTextBoxSize(nextText, textBox);
             if (!nextText.trim()) return textBox.status === "new" ? [] : [{ ...textBox, text: "", status: "deleted" as const }];
             return [{
                 ...textBox,
@@ -539,6 +554,70 @@ const Canvas = () => {
         skipTextBlurCommitRef.current = false;
         setEditingTextBoxId(id);
         setEditingTextValue("");
+    };
+
+    const textBoxAtPoint = ({ x, y }: Point) => {
+        let topBox: TextBoxElement | undefined;
+        for (const box of textBoxes) {
+            if (box.status === "deleted" || box.id === editingTextBoxId || x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) continue;
+            const rich = isCanvasRichTextBox(box);
+            const topIsRich = topBox ? isCanvasRichTextBox(topBox) : false;
+            if (!topBox || (rich && !topIsRich)
+                || (rich === topIsRich && (box.zIndex ?? 0) >= (topBox.zIndex ?? 0))) {
+                topBox = box;
+            }
+        }
+        return topBox;
+    };
+
+    const handleTextBoxFileDrag = (event: React.DragEvent<HTMLDivElement>) => {
+        if (!hasCanvasFileDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        if (saveState.status === "loading") {
+            event.dataTransfer.dropEffect = "none";
+            return;
+        }
+        event.dataTransfer.dropEffect = "copy";
+        const overEditor = event.target instanceof Element && event.target.closest('[data-testid="canvas-text-box-editor"]');
+        setFileDropTarget(overEditor ? editingTextBoxId : textBoxAtPoint(getCanvasCoords(event.nativeEvent))?.id ?? null);
+    };
+
+    const handleTextBoxFileDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+        if (!hasCanvasFileDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        if (saveState.status === "loading") return;
+        const point = getCanvasCoords(event.nativeEvent);
+        const box = textBoxAtPoint(point);
+        const files = getCanvasDroppedFiles(event.dataTransfer);
+        const surface = event.currentTarget;
+        try {
+            if (files.length !== 1) throw new Error("텍스트 상자 하나에는 파일 한 개를 넣을 수 있습니다.");
+            const content = await readCanvasTextFile(files[0]);
+            if (!surface.isConnected) return;
+            recordHistory();
+            if (box) {
+                setTextBoxes(current => current.map(item => item.id === box.id && item.status !== "deleted"
+                    && item.text === box.text && item.format === box.format ? applyCanvasTextImport(item, content) : item));
+            } else {
+                const imported = applyCanvasTextImport({
+                    id: uuidv4(), text: "", x: point.x, y: point.y,
+                    width: DEFAULT_TEXT_BOX_WIDTH, height: DEFAULT_TEXT_BOX_HEIGHT, color: penColor, status: "new",
+                }, content);
+                // Start near the pointer and fit the new card where the viewport allows.
+                const inset = 8 / scale;
+                const visibleLeft = -offset.x / scale + inset;
+                const visibleTop = -offset.y / scale + inset;
+                imported.x = Math.max(visibleLeft, Math.min(imported.x, visibleLeft + viewport.width / scale - imported.width - 2 * inset));
+                imported.y = Math.max(visibleTop, Math.min(imported.y, visibleTop + viewport.height / scale - imported.height - 2 * inset));
+                setTextBoxes(current => [...current, imported]);
+            }
+            setAssetImportState({ status: "complete", message: "파일을 텍스트 상자에 넣었습니다." });
+        } catch (error) {
+            if (surface.isConnected) setAssetImportState({
+                status: "failed",
+                message: error instanceof Error ? error.message : "파일을 가져오지 못했습니다.",
+            });
+        }
     };
 
     const {
@@ -669,6 +748,10 @@ const Canvas = () => {
     }, [addImageFile, getDisplayedViewportCenter, handlePasteLassoSelection, lassoClipboard, recordHistory]);
 
     const handleContextMenu = (event: React.MouseEvent) => event.preventDefault();
+    const dotSpacing = 24 * scale;
+    const zoomPercent = Math.round(scale * 100);
+    const editorWidth = Math.min(viewport.width, Math.max(180, editingTextBox?.format ? 320 : 0, (editingTextBox?.width ?? 0) * scale));
+    const editorHeight = Math.min(Math.max(100, viewport.height * 0.75), Math.max(100, editingTextBox?.format ? 220 : 0, (editingTextBox?.height ?? 0) * scale + 38), viewport.height);
 
     return (
         <div
@@ -678,11 +761,20 @@ const Canvas = () => {
             style={{ userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", touchAction: isPdfReaderVisible ? "auto" : "none" }}
         >
             <div className="canvas-reading-layout flex min-h-0 flex-1 flex-col lg:flex-row">
-            <div ref={canvasViewportRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div ref={canvasViewportRef} className="relative min-h-0 min-w-0 flex-1 overflow-clip"
+                onDragEnter={handleTextBoxFileDrag}
+                onDragOver={handleTextBoxFileDrag}
+                onDragLeave={event => {
+                    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                        setFileDropTarget(undefined);
+                    }
+                }}
+                onDropCapture={() => setFileDropTarget(undefined)}
+                onDrop={event => { void handleTextBoxFileDrop(event); }}>
                 {/* 툴바는 폴더 패널과 같이 캔버스 위에 떠 있는 오버레이다(문서 흐름에서 제외 → 캔버스 전체 높이 사용). */}
                 <Toolbar
                     canvasTitle={selectedCanvasTitle}
-                    onNavigateToCanvasList={() => navigate("/canvas")}
+                    onNavigateToWorkspace={() => navigate("/canvas")}
                     onRenameCanvas={handleRenameCanvas}
                     tool={tool}
                     setTool={setTool}
@@ -714,8 +806,6 @@ const Canvas = () => {
                     onToggleCanvasSettingsVisible={() => setIsCanvasSettingsVisible((current) => !current)}
                     onOpenPlannerSuggestions={() => { setIsCanvasSettingsVisible(false); setIsPlannerSuggestionsVisible(true); }}
                     onOpenPdfReader={() => { setIsCanvasSettingsVisible(false); setIsPlannerSuggestionsVisible(false); setIsPdfReaderVisible(true); }}
-                    zoomPercent={Math.round(scale * 100)}
-                    viewportCenter={viewportCenter}
                 />
                 {isPlannerSuggestionsVisible && <CanvasPlannerSuggestions key={selectedCanvasId} canvasTitle={selectedCanvasTitle} textBoxes={textBoxes} onClose={() => setIsPlannerSuggestionsVisible(false)} />}
                 {assetImportState.status !== "idle" && (
@@ -734,7 +824,7 @@ const Canvas = () => {
                 {isCanvasSettingsVisible && (
                     <div
                         data-canvas-touch-allow="true"
-                        className="absolute right-4 top-20 z-40 w-72 rounded-lg border border-stone-300 bg-white p-3 text-stone-900 shadow-xl"
+                        className="absolute right-4 top-20 z-40 max-h-[calc(100%-6rem)] w-72 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg border border-stone-300 bg-white p-3 text-stone-900 shadow-xl"
                     >
                         <div className="mb-3 flex items-center justify-between">
                             <div>
@@ -747,6 +837,10 @@ const Canvas = () => {
                         </div>
 
                         <div className="grid gap-2 text-sm">
+                            <label className="flex items-center justify-between gap-3 rounded-md border border-stone-200 px-3 py-2">
+                                <span className="font-semibold">점 격자 표시</span>
+                                <input type="checkbox" checked={showDotGrid} onChange={(event) => setShowDotGrid(event.currentTarget.checked)} />
+                            </label>
                             <label className="flex items-center justify-between gap-3 rounded-md border border-stone-200 px-3 py-2">
                                 <span className="font-semibold">펜슬 전용 그리기</span>
                                 <input type="checkbox" checked={pencilOnlyMode} onChange={togglePencilOnlyMode} />
@@ -775,17 +869,12 @@ const Canvas = () => {
                         </div>
                     </div>
                 )}
-                <svg className="pointer-events-none absolute inset-0 z-0 h-full w-full" width={viewport.width} height={viewport.height} viewBox={`0 0 ${viewport.width} ${viewport.height}`} aria-hidden="true">
-                <rect width="100%" height="100%" fill="#fafaf9" />
-                <g transform={`translate(${offset.x} ${offset.y}) scale(${scale})`}>
-                    {Array.from({ length: 22 }).map((_, index) => (
-                        <line key={`vector-map-x-${index}`} x1={index * 120} y1={0} x2={index * 120} y2={2520} stroke="#e7e5e4" strokeWidth={1} />
-                    ))}
-                    {Array.from({ length: 22 }).map((_, index) => (
-                        <line key={`vector-map-y-${index}`} x1={0} y1={index * 120} x2={2520} y2={index * 120} stroke="#e7e5e4" strokeWidth={1} />
-                    ))}
-                </g>
-                </svg>
+                <div className="canvas-background pointer-events-none absolute inset-0 z-0"
+                    data-testid="canvas-background" data-dot-grid={showDotGrid} aria-hidden="true"
+                    style={{
+                        backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+                        backgroundPosition: `${offset.x}px ${offset.y}px`,
+                    }} />
 
                 <div
                     ref={konvaRendererRef}
@@ -796,8 +885,25 @@ const Canvas = () => {
                     aria-hidden="true"
                 />
 
+                {richTextBoxes.length > 0 && <div
+                    className="pointer-events-none absolute left-0 top-0 z-10 origin-top-left"
+                    style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}
+                >
+                    {richTextBoxes.map(box => <article
+                        key={box.id}
+                        data-testid="canvas-rich-text-box"
+                        className={`absolute overflow-hidden rounded-md border border-blue-500 bg-white ${box.format === "svg" ? "" : "px-3 py-2"}`}
+                        style={{ left: box.x, top: box.y, width: box.width, height: box.height, color: box.color ?? "#17212b" }}
+                    >
+                        <CanvasRichText format={box.format} source={box.text} />
+                    </article>)}
+                </div>}
+
                 <canvas
                     data-testid="canvas-input-surface"
+                    data-viewport-x={offset.x}
+                    data-viewport-y={offset.y}
+                    data-viewport-scale={scale}
                     data-ready={saveState.status !== "loading"}
                     ref={canvasRef}
                     width={viewport.width}
@@ -805,7 +911,6 @@ const Canvas = () => {
                     className="relative z-20 block"
                     style={{
                         backgroundColor: "transparent",
-                        boxShadow: "inset 0 0 0 1px #292524",
                         touchAction: "none",
                         userSelect: "none",
                         WebkitUserSelect: "none",
@@ -824,46 +929,58 @@ const Canvas = () => {
                     onContextMenu={handleContextMenu}
                 />
 
+                {fileDropTarget !== undefined && <div
+                    className="pointer-events-none absolute inset-1 z-40 flex items-end justify-center rounded-lg border-2 border-dashed border-blue-500 p-4"
+                    data-testid="canvas-file-drop-target">
+                    <span className="rounded-md bg-white px-3 py-2 text-sm font-semibold text-stone-900 shadow">
+                        {fileDropTarget ? "놓아서 텍스트 상자에 넣기" : "놓아서 새 텍스트 상자 만들기"}
+                    </span>
+                </div>}
+
+                <div
+                  data-testid="canvas-viewport-status"
+                  className="pointer-events-none absolute z-40 inline-flex min-h-10 items-center gap-2 rounded-full bg-white/95 px-3 text-xs font-black text-stone-800 shadow-lg ring-1 ring-stone-200/80 backdrop-blur"
+                  style={{ left: 'max(12px, env(safe-area-inset-left))', bottom: 'max(12px, env(safe-area-inset-bottom))' }}
+                  title="현재 확대율과 화면 중앙 좌표"
+                  aria-label={`확대율 ${zoomPercent}퍼센트, 화면 중앙 좌표 ${Math.round(viewportCenter.x)}, ${Math.round(viewportCenter.y)}`}
+                >
+                  <ZoomIn size={16} aria-hidden="true" />
+                  <span>{zoomPercent}%</span>
+                  <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
+                  <Crosshair size={16} aria-hidden="true" />
+                  <span>{Math.round(viewportCenter.x)}, {Math.round(viewportCenter.y)}</span>
+                </div>
+
                 {saveState.status !== "loading" && (
                     <CanvasToolPointer key={`tool-pointer:${selectedCanvasId}`} canvasRef={canvasRef} tool={tool} pencilOnlyMode={pencilOnlyMode} />
                 )}
 
-                {editingTextBox && (
-                    <textarea
-                        data-canvas-touch-allow="true"
-                        className="absolute z-30 resize-none overflow-hidden rounded-md border-2 border-blue-500 bg-white/95 p-2 font-bold leading-[1.4] text-stone-900 shadow-lg outline-none"
-                        value={editingTextValue}
-                        placeholder="텍스트 입력"
-                        onChange={(event) => updateEditingTextValue(event.target.value)}
-                        onBlur={() => {
-                            if (skipTextBlurCommitRef.current) {
-                                skipTextBlurCommitRef.current = false;
-                                return;
-                            }
-                            commitTextBoxEdit();
-                        }}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter" && !event.shiftKey) {
-                                event.preventDefault();
-                                commitTextBoxEdit();
-                                setTool("handle");
-                            }
-                            if (event.key === "Escape") {
-                                event.preventDefault();
-                                cancelTextBoxEdit();
-                                setTool("handle");
-                            }
-                        }}
-                        style={{
-                            left: offset.x + editingTextBox.x * scale,
-                            top: offset.y + editingTextBox.y * scale,
-                            width: Math.max(140, editingTextBox.width * scale),
-                            height: Math.max(48, editingTextBox.height * scale),
-                            fontSize: Math.min(28, Math.max(12, 16 * scale)),
-                        }}
-                        autoFocus
-                    />
-                )}
+                {editingTextBox && <CanvasTextBoxEditor
+                    key={editingTextBox.id}
+                    format={isCanvasRichTextBox(editingTextBox) ? editingTextBox.format : undefined}
+                    value={editingTextValue}
+                    onChange={updateEditingTextValue}
+                    onImport={content => {
+                        commitTextBoxEdit(content);
+                        setTool("handle");
+                    }}
+                    onBlur={() => {
+                        if (skipTextBlurCommitRef.current) {
+                            skipTextBlurCommitRef.current = false;
+                            return;
+                        }
+                        commitTextBoxEdit();
+                    }}
+                    onCommit={() => { commitTextBoxEdit(); setTool("handle"); }}
+                    onCancel={() => { cancelTextBoxEdit(); setTool("handle"); }}
+                    position={{
+                        left: Math.max(0, Math.min(offset.x + editingTextBox.x * scale, viewport.width - editorWidth)),
+                        top: Math.max(0, Math.min(offset.y + editingTextBox.y * scale, viewport.height - editorHeight)),
+                        width: editorWidth,
+                        height: editorHeight,
+                    }}
+                    fontSize={Math.min(28, Math.max(12, 16 * scale))}
+                />}
 
                 {lassoBounds && (
                     <div

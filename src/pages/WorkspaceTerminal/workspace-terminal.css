@@ -5,7 +5,7 @@
   overflow: hidden;
 }
 .workspace-terminal-header { gap: 8px; padding-inline: 12px; }
-.workspace-terminal-header > svg, .workspace-terminal-action > svg { flex: none; }
+.workspace-terminal-action > svg { flex: none; }
 .workspace-terminal-header .workspace-bar-title { margin: 0; }
 .workspace-terminal-status { flex: none; color: var(--workspace-muted); font-size: 12px; }
 .workspace-terminal-header .workspace-terminal-action {
@@ -14,6 +14,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 44px;
   min-height: 44px;
   padding-inline: 10px;
   border-radius: 6px;
