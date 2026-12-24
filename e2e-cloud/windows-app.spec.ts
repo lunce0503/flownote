@@ -19,7 +19,7 @@ test('Windows app restores login and adapts its header-free navigation to window
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: '앱 기능' });
   await expect(nav).toBeVisible();
-  await expect(page.locator('header')).toHaveCount(0);
+  await expect(page.locator('header[data-app-header]')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-desktop-app', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   let box = await nav.boundingBox();
@@ -34,6 +34,26 @@ test('Windows app restores login and adapts its header-free navigation to window
   await page.reload();
   await expect(nav).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
+  const headers = { Authorization: `Bearer ${token}` };
+  const canvas = await request.post(`${api}/api/canvas/documents`, { headers, data: { title: 'Desktop navigation check' } });
+  expect(canvas.ok()).toBeTruthy();
+  const { id } = await canvas.json();
+  try {
+    await page.goto(`/canvas/${id}`);
+    await expect(nav).toBeVisible();
+    const sidebar = (await nav.boundingBox())!;
+    const editor = (await page.getByTestId('canvas-input-surface').boundingBox())!;
+    expect(editor.x).toBeCloseTo(sidebar.x + sidebar.width);
+    const viewportStatus = page.getByTestId('canvas-viewport-status');
+    await expect(viewportStatus).toBeVisible();
+    const status = (await viewportStatus.boundingBox())!;
+    expect(status.x - editor.x).toBeCloseTo(12);
+    expect(editor.y + editor.height - status.y - status.height).toBeCloseTo(12);
+    await nav.getByRole('link', { name: '홈', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+  } finally {
+    await request.delete(`${api}/api/canvas/documents/${id}`, { headers });
+  }
   await page.setViewportSize({ width: 760, height: 700 });
   box = await nav.boundingBox();
   expect(box!.width).toBe(760);

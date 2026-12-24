@@ -1,3 +1,4 @@
+import '@/shared/styles/workspace.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Crosshair, Loader2, X, ZoomIn } from "lucide-react";

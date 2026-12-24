@@ -1,5 +1,5 @@
 import { markdownSource, noteSettings, selectNoteView } from './helpers/markdown';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
 // Trusted staging only. Do not run this synthetic-account suite against production.
@@ -12,6 +12,15 @@ const folderIds: string[] = [];
 const sharedFolderIds: string[] = [];
 const markdown = '# 한글\n\n- [x] 보존\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```js\nconst x = 1;\n```\n\n$x^2$\n\n<script>window.blogInjected = true</script>\n[blocked](javascript:alert(1))\n';
 const headers = () => ({ Authorization: `Bearer ${token}` });
+async function openWorkspaceNote(page: Page, title: string) {
+  const tab = page.getByRole('tab', { name: title, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
+  await page.getByRole('button', { name: '작업 공간으로', exact: true }).click();
+  await page.getByRole('table').getByRole('button', { name: title, exact: true }).click();
+}
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ request }) => {
@@ -104,8 +113,8 @@ test('fast route changes, failed saves and reload keep the latest draft', async 
   await page.route('**/web-api/api/notes', route => route.request().method() === 'POST' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"synthetic failure"}' }) : route.continue());
   const text = markdown + '\n빠른 이동 마지막 입력';
   await (await markdownSource(page)).fill(text);
-  await page.getByRole('treeitem', { name: 'Synthetic note 1.md', exact: true }).click();
-  await page.getByRole('treeitem', { name: 'Synthetic note 0.md', exact: true }).click();
+  await openWorkspaceNote(page, 'Synthetic note 1');
+  await openWorkspaceNote(page, 'Synthetic note 0');
   await expect(page.getByRole('button', { name: '초안 복구', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '초안 복구', exact: true }).click();
   await expect((await markdownSource(page))).toHaveValue(text);
@@ -178,9 +187,10 @@ test('the explorer renders its first metadata page while a later page is delayed
 for (const width of [390, 820, 1440]) test(`workspace navigation and overflow at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 }); await page.goto(`/blog/${ids[0]}`);
   await expect((await markdownSource(page))).toBeVisible();
+  await page.getByRole('button', { name: '작업 공간으로', exact: true }).click();
   if (width === 390) {
     const toggle = page.getByRole('button', { name: '탐색기 토글' }); await toggle.click();
-    await expect(page.getByRole('dialog', { name: '노트 탐색기' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: '파일 탐색기' })).toBeVisible();
     await page.keyboard.press('Escape'); await expect(toggle).toBeFocused();
     await toggle.click();
   }
@@ -200,7 +210,7 @@ test('real folder movement does not resave note body; folder deletion leaves not
   expect((await request.get(`${api}/api/notes/${ids[0]}`, { headers: headers() })).ok()).toBeTruthy();
 });
 
-test('sidebar creates, renames, moves and deletes files without arbitrary nesting', async ({ page, request }) => {
+test('workspace creates, renames, moves and deletes a note in a top-level folder', async ({ page, request }) => {
   await page.goto('/blog');
   const initialIds = new Set(ids);
   await page.getByRole('button', { name: '새 노트', exact: true }).first().click();
@@ -211,15 +221,17 @@ test('sidebar creates, renames, moves and deletes files without arbitrary nestin
   await (await markdownSource(page)).fill('# Sidebar saved body');
   await expect(page.getByTestId('note-save-status')).toHaveText('서버에 저장됨');
   const before = await (await request.get(`${api}/api/notes/${id}`, { headers: headers() })).json();
+  await page.getByRole('button', { name: '작업 공간으로', exact: true }).click();
   await page.getByRole('button', { name: '새 폴더', exact: true }).click();
-  await page.getByLabel('폴더 이름',{exact:true}).fill('UI folder');await page.getByLabel('폴더 카테고리',{exact:true}).fill('UI category');
+  await page.getByLabel('폴더 이름',{exact:true}).fill('UI folder');
+  await expect(page.getByLabel('상위 폴더', { exact: true })).toHaveValue('');
   const created=page.waitForResponse(r=>r.url().endsWith('/api/canvas/workspace-folders')&&r.request().method()==='POST');
   await page.getByRole('button',{name:'폴더 만들기',exact:true}).click();const folder=await(await created).json();sharedFolderIds.push(folder.id);
   await expect(page.locator(`[data-folder="shared:${folder.id}"]`)).toContainText('UI folder');
-  const persisted=await(await request.get(`${api}/api/canvas/workspace-folders/${folder.id}`,{headers:headers()})).json();expect(persisted.name).toBe('UI folder');expect(persisted.category).toBe('UI category');
-  await page.getByLabel('UI renamed note 파일 동작').click();
+  const persisted=await(await request.get(`${api}/api/canvas/workspace-folders/${folder.id}`,{headers:headers()})).json();expect(persisted.name).toBe('UI folder');expect(persisted.parent_id ?? null).toBeNull();
+  await page.getByRole('button', { name: '모든 파일', exact: true }).click();
   await page.getByLabel('UI renamed note 이동').selectOption('shared:'+folder.id);
-  await expect(page.getByRole('group', { name: 'UI folder 자료', exact: true }).getByRole('treeitem', { name: 'UI renamed note.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'UI folder 내용', exact: true }).getByRole('treeitem', { name: 'UI renamed note', exact: true })).toBeVisible();
   const after = await (await request.get(`${api}/api/notes/${id}`, { headers: headers() })).json();
   expect(after.revision).toBe(before.revision); expect(after.content).toEqual(before.content);
   await page.getByLabel('UI folder 폴더 동작').click();
@@ -227,10 +239,14 @@ test('sidebar creates, renames, moves and deletes files without arbitrary nestin
   await page.getByRole('button', { name: '폴더만 삭제 (자료 유지)' }).click();
   await expect(page.locator(`[data-folder="shared:${folder.id}"]`)).toHaveCount(0);
   sharedFolderIds.splice(sharedFolderIds.indexOf(folder.id), 1);
-  await expect(page.getByRole('group', { name: '미분류', exact: true }).getByRole('treeitem', { name: 'UI renamed note.md', exact: true })).toBeVisible();
-  await page.getByLabel('UI renamed note 파일 동작').click();
-  page.once('dialog', d => d.accept()); await page.getByRole('button', { name: '노트 삭제', exact: true }).click();
-  await expect(page.getByRole('treeitem', { name: 'UI renamed note.md', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '미분류', exact: true }).click();
+  const unfiled = page.getByRole('table', { name: '미분류 파일' });
+  const note = unfiled.getByRole('button', { name: 'UI renamed note', exact: true });
+  await expect(note).toBeVisible();
+  await unfiled.getByRole('button', { name: 'UI renamed note 삭제', exact: true }).click();
+  await unfiled.getByRole('button', { name: '삭제', exact: true }).click();
+  await expect(note).toHaveCount(0);
+  await expect.poll(async () => (await request.get(api + '/api/notes/' + id, { headers: headers() })).status()).toBe(404);
   ids.splice(ids.indexOf(id), 1);
 });
 
@@ -312,15 +328,15 @@ test('failed target detail exposes a draft export and leaves other notes usable'
   await expect(page.getByTestId('note-save-status')).toContainText('기기에 보관됨');
   const target = `**/web-api/api/notes/${ids[1]}`;
   await page.route(target, route => route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"synthetic body unavailable"}' }));
-  await page.getByRole('treeitem', { name: 'Synthetic note 2.md', exact: true }).click();
+  await openWorkspaceNote(page, 'Synthetic note 2');
   await expect(page).toHaveURL(new RegExp(`/blog/${ids[2]}$`));
   await expect((await markdownSource(page))).toBeVisible();
-  await page.getByRole('treeitem', { name: 'Synthetic note 1.md', exact: true }).click();
+  await openWorkspaceNote(page, 'Synthetic note 1');
   await expect(page).toHaveURL(new RegExp(`/blog/${ids[1]}$`));
   await expect(page.getByRole('button', { name: '기기 초안 .md 내보내기', exact: true })).toBeVisible();
   await expect(page.getByLabel('Markdown 본문')).toHaveCount(0);
   await expect(page.getByLabel('노트 편집')).toHaveCount(0);
-  await page.getByRole('treeitem', { name: 'Synthetic note 2.md', exact: true }).click();
+  await openWorkspaceNote(page, 'Synthetic note 2');
   await expect(page).toHaveURL(new RegExp(`/blog/${ids[2]}$`));
   await expect((await markdownSource(page))).toBeVisible();
 });

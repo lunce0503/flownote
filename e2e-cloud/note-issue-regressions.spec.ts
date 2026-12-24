@@ -15,8 +15,8 @@ test('mobile code uses compact header and stable full-width text zoom, selection
     await page.goto(web+'/blog/'+id); const editor=page.getByRole('textbox',{name:'코드 편집기',exact:true});await expect(editor).toBeVisible();
     await expect(page.getByRole('navigation',{name:'앱 기능',exact:true})).toBeHidden();
     expect((await page.locator('.note-document-heading').boundingBox())!.height).toBeLessThanOrEqual(60);
-    await page.getByRole('button',{name:'파일 탐색기 열기',exact:true}).click();await expect(page.getByRole('dialog',{name:'노트 탐색기'})).toBeVisible();
-    await page.keyboard.press('Escape');
+    const workspaceShortcut = page.getByRole('button', { name: '작업 공간으로', exact: true });
+    await expect(workspaceShortcut).toBeVisible();
     const width=(await page.locator('.cm-editor').boundingBox())!.width;
     for(const action of ['노트 축소','노트 확대율 초기화','노트 확대']) {
       await page.getByRole('button',{name:action,exact:true}).click();
@@ -40,8 +40,8 @@ test('mobile code uses compact header and stable full-width text zoom, selection
     }
     const stored=await(await request.get(api+'/api/notes/'+id,{headers})).json();expect(stored.content.text).toBe(text);expect(stored.revision).toBe(1);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
-    await page.getByRole('button',{name:'파일 탐색기 열기',exact:true}).click();
-    await page.getByRole('button',{name:'작업 공간으로 돌아가기',exact:true}).click();
+    await workspaceShortcut.click();
+    await expect(page).toHaveURL(/\/canvas$/);
     await expect(page.getByRole('navigation',{name:'앱 기능',exact:true})).toBeVisible();
   } finally { await request.delete(api+'/api/notes/'+id,{headers});await request.post(api+'/api/users/logout-all',{headers}); }
 });

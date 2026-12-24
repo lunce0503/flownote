@@ -49,7 +49,7 @@ test('Android login persists, original header is absent, all feature routes rema
   await expect(page).toHaveURL(/\/$/);
   const nav = page.getByRole('navigation', { name: '앱 기능' });
   await expect(nav).toBeVisible();
-  await expect(page.locator('header')).toHaveCount(0);
+  await expect(page.locator('header[data-app-header]')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(247, 243, 232)');
 
@@ -100,7 +100,7 @@ test('Android login persists, original header is absent, all feature routes rema
   }
   await menu.getByRole('link', { name: '설정', exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.locator('header')).toHaveCount(0);
+  await expect(page.locator('header[data-app-header]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   await nav.getByRole('button', { name: '전체 기능', exact: true }).click();
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
@@ -137,7 +137,7 @@ test('Android tablet layout preserves touch targets and canvas full working area
     }
     await page.goto(`/canvas/${id}`);
     await expect(page.getByTestId('canvas-input-surface')).toHaveAttribute('data-ready', 'true');
-    await expect(page.locator('header')).toHaveCount(0);
+    await expect(page.locator('header[data-app-header]')).toHaveCount(0);
     await expect(nav).toHaveCount(0);
     await expect(page.getByRole('button', { name: '작업 공간으로', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

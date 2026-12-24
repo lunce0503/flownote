@@ -10,10 +10,9 @@ let canvasId: string;
 const headers = () => ({ Authorization: `Bearer ${token}` });
 
 const viewport = (page: Page) => page.getByTestId('canvas-input-surface').evaluate(surface => {
-  const grid = surface.parentElement?.querySelector('svg > g') as SVGGElement | null;
-  const matrix = grid?.transform.baseVal.consolidate()?.matrix;
-  if (!matrix) throw new Error('Canvas viewport transform is missing');
-  return { x: matrix.e, y: matrix.f, scale: matrix.a };
+  const { viewportX, viewportY, viewportScale } = (surface as HTMLCanvasElement).dataset;
+  if (!viewportX || !viewportY || !viewportScale) throw new Error('Canvas viewport values are missing');
+  return { x: Number(viewportX), y: Number(viewportY), scale: Number(viewportScale) };
 });
 
 test.beforeAll(async ({ request }) => {
@@ -87,6 +86,15 @@ test('fast mouse pan coasts, settles, restores its viewport and preserves saved 
   const original = await load();
   expect(original.lines).toHaveLength(1);
   expect(original.textBoxes).toHaveLength(1);
+  // The line count verifies loaded data. Sample Konva's static layer to verify the stroke actually painted.
+  await page.clock.runFor(64);
+  const strokeAlpha = await page.getByTestId('canvas-render-surface').locator('canvas').first().evaluate(layer => {
+    const bounds = layer.getBoundingClientRect();
+    const x = Math.round(50 * layer.width / bounds.width);
+    const y = Math.round(45 * layer.height / bounds.height);
+    return layer.getContext('2d')?.getImageData(x, y, 1, 1).data[3] ?? 0;
+  });
+  expect(strokeAlpha).toBeGreaterThan(0);
   const released = await mousePan(page, 30);
   await page.mouse.up({ button: 'middle' });
   await page.clock.runFor(64);
@@ -232,4 +240,82 @@ test('two-finger translation coasts while a pinch stops at its final scale', asy
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.clock.runFor(400);
   expect(await viewport(page)).toEqual(pinched);
+});
+
+test('dot grid follows pan and zoom and remembers when hidden', async ({ page }) => {
+  const background = page.getByTestId('canvas-background');
+  await expect(background).toHaveAttribute('data-dot-grid', 'true');
+  const input = page.getByTestId('canvas-input-surface');
+  const expectGridMatchesViewport = async () => {
+    const { x, y, scale } = await viewport(page);
+    const { dimensions, position } = await background.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        dimensions: style.backgroundSize.split(' ').map(value => Number.parseFloat(value)),
+        position: style.backgroundPosition.split(' ').map(value => Number.parseFloat(value)),
+      };
+    });
+    expect(dimensions).toHaveLength(2);
+    for (const dimension of dimensions) expect(dimension).toBeCloseTo(24 * scale);
+    expect(position[0]).toBeCloseTo(x);
+    expect(position[1]).toBeCloseTo(y);
+  };
+  await expectGridMatchesViewport();
+
+  const beforePan = await viewport(page);
+  const afterPan = await mousePan(page, 12, 120);
+  await page.mouse.up({ button: 'middle' });
+  expect(afterPan.x).toBeGreaterThan(beforePan.x);
+  expect(afterPan.y).toBeLessThan(beforePan.y);
+  await expectGridMatchesViewport();
+
+  const beforeZoom = await viewport(page);
+  await input.dispatchEvent('wheel', { deltaY: -100 });
+  await expect.poll(async () => (await viewport(page)).scale).toBeGreaterThan(beforeZoom.scale);
+  const zoomedIn = await viewport(page);
+  await expectGridMatchesViewport();
+
+  await input.dispatchEvent('wheel', { deltaY: 100 });
+  await expect.poll(async () => (await viewport(page)).scale).toBeLessThan(zoomedIn.scale);
+  await expectGridMatchesViewport();
+
+  await page.getByRole('button', { name: '캔버스 설정', exact: true }).click();
+  await page.getByRole('checkbox', { name: '점 격자 표시' }).uncheck();
+  await expect(background).toHaveCSS('background-image', 'none');
+
+  await page.clock.resume();
+  await page.reload();
+  await expect(background).toHaveAttribute('data-dot-grid', 'false');
+  await page.getByRole('button', { name: '캔버스 설정', exact: true }).click();
+  await page.getByRole('checkbox', { name: '점 격자 표시' }).check();
+  await expectGridMatchesViewport();
+});
+
+test('long canvas text remains editable near the viewport edge', async ({ page }) => {
+  const surface = page.getByTestId('canvas-input-surface');
+  const bounds = (await surface.boundingBox())!;
+  const point = { x: bounds.x + bounds.width - 40, y: bounds.y + bounds.height - 40 };
+  await page.keyboard.press('t');
+  await page.mouse.click(point.x, point.y);
+
+  const editor = page.getByPlaceholder('텍스트 입력');
+  const text = '한글 편집 테스트'.repeat(240);
+  await editor.fill(text);
+  await expect(editor).toHaveValue(text);
+  const editorBox = (await editor.boundingBox())!;
+  expect(editorBox.x).toBeGreaterThanOrEqual(bounds.x - 1);
+  expect(editorBox.y).toBeGreaterThanOrEqual(bounds.y - 1);
+  expect(editorBox.x + editorBox.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+  expect(editorBox.y + editorBox.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
+  expect(await editor.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  expect(await surface.boundingBox()).toEqual(bounds);
+
+  await editor.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(editor).toHaveValue(text);
+  await editor.press('Enter');
+  await expect(editor).toHaveCount(0);
+
+  await page.keyboard.press('t');
+  await page.mouse.click(point.x, point.y);
+  await expect(editor).toHaveValue(text);
 });

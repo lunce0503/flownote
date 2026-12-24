@@ -249,7 +249,7 @@ test('copied elements can be pasted after moving to another canvas', async ({ pa
     await page.mouse.down();
     for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 5 });
     await page.mouse.up();
-    await expect(page.getByLabel('선택 영역')).toContainText(/선택 [1-9]/);
+    await expect(page.getByLabel('선택 영역',{exact:true})).toContainText(/선택 [1-9]/);
     await page.getByRole('button', { name: '선택 영역 복사하기', exact: true }).click();
 
     await page.getByTestId('canvas-library-button').filter({ visible: true }).click();
