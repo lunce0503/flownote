@@ -19,12 +19,13 @@ import { latexCompletion, type LatexCommand, type MathCompletion } from './mathI
 import LatexSuggestions from './LatexSuggestions';
 import MathComposer, { type MathDraft } from './MathComposer';
 import { markdownSync } from './markdownSync';
-import { separateAdjacentInlineMath } from './mathSerialization';
+import { NoteSpacing, serializeNote } from './noteSerialization';
+import { createPortal } from 'react-dom';
 import { singleLineBoundary } from './singleLineNavigation';
 import { lassoCharacterRange, type NoteTextSegment, type RegisterNoteTools } from './noteMobileTools';
 import NoteImageControl from './NoteImageControl';
 
-const serialize = (editor: Editor) => editor.markdown!.serialize(separateAdjacentInlineMath(editor.getJSON()));
+const serialize = (editor: Editor) => serializeNote(editor.markdown!, editor.state.doc);
 
 const editedViews = new WeakSet<EditorView>();
 
@@ -37,11 +38,14 @@ const SafeImage = Image.extend({
   renderMarkdown: node => imageMarkdown({src:String(node.attrs?.src??''),alt:String(node.attrs?.alt??''),title:node.attrs?.title??undefined}),
 });
 
-export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChange, validateImage, registerTools }: {
+export default function LiveMarkdownEditor({ active, imageHost, value, disabled, toolsOpen, onChange, validateImage, registerTools }: {
+  active: boolean; imageHost: HTMLElement | null;
   registerTools?: RegisterNoteTools;
   value: string; disabled: boolean; toolsOpen: boolean; onChange: (markdown: string) => void; validateImage?: (markdown: string, src: string) => void;
 }) {
   const lastChange = useRef(value);
+  const wasActive = useRef(active);
+  const [composing, setComposing] = useState(false);
   const [sync] = useState(() => markdownSync(value));
   const [parser] = useState(createLiveMarkdownParser);
   const [math, setMath] = useState<MathDraft | null>(null);
@@ -52,7 +56,7 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
   const chooseRef = useRef<(command: LatexCommand) => void>(() => {});
   const currentEditor = useRef<Editor | null>(null);
   const latest = useRef({ disabled, onChange, validateImage });
-  useLayoutEffect(() => { latest.current = { disabled, onChange, validateImage }; }, [disabled, onChange, validateImage]);
+  useLayoutEffect(() => { latest.current = { disabled: disabled || !active, onChange, validateImage }; }, [active, disabled, onChange, validateImage]);
   const addImage = useCallback(async (file:File, position?:number) => {
     const editor=currentEditor.current;
     if (!editor || editor.isDestroyed || latest.current.disabled || imageReading.current) return;
@@ -83,10 +87,11 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
     if (!latest.current.disabled) setMath({ latex: String(node.attrs.latex), pos, kind: 'block' });
   }, []);
   const compositionEnd = useCallback((view: EditorView) => {
+    setComposing(false);
     // Windows IME finishes its DOM transaction after compositionend.
     setTimeout(() => {
       const editor = currentEditor.current;
-      if (!editor || editor.isDestroyed || view.composing || !view.editable) return;
+      if (latest.current.disabled || !editor || editor.isDestroyed || editor.view !== view || view.composing || !view.editable) return;
       const markdown = serialize(editor);
       if (markdown !== lastChange.current) { lastChange.current = markdown; sync.emit(markdown); latest.current.onChange(markdown); }
     }, 0);
@@ -110,7 +115,14 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
     if (!view.dom.closest('[data-testid="markdown-live-editor"]')) return false;
     const editor = currentEditor.current;
     if (!editor) return false;
-    event.preventDefault(); editor.commands.insertContent(text, { contentType: 'markdown' }); return true;
+    event.preventDefault();
+    // The Markdown importer wraps even a single word in a paragraph.
+    if (!/[\r\n]/.test(text) || view.state.selection.$from.parent.type.spec.code) {
+      view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, '\n')).setMeta('uiEvent', 'paste').scrollIntoView());
+    } else {
+      editor.commands.insertContent(text, { contentType: 'markdown' });
+    }
+    return true;
   }, [addImage]);
   const drop = useCallback((view:EditorView,event:DragEvent,_slice:unknown,moved:boolean)=>{
     if(moved || !view.editable)return false;
@@ -135,7 +147,7 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
       link: { openOnClick: false, isAllowedUri: url => !!safeMarkdownUrl(url),
         HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } },
       underline: false,
-    }), Markdown.configure({ marked: parser }),
+    }), NoteSpacing, Markdown.configure({ marked: parser }),
     NoteInlineMath.configure({ ...mathOptions, onClick: inlineClick }),
     NoteBlockMath.configure({ ...mathOptions, katexOptions: { ...mathOptions.katexOptions, displayMode: true }, onClick: blockClick }),
     TableKit, TaskList, TaskItem.configure({ nested: true }), SafeImage.configure({ allowBase64: true })],
@@ -146,7 +158,7 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
         beforeinput(view) { editedViews.add(view); return false; },
         paste(view) { editedViews.add(view); return false; },
         drop(view) { editedViews.add(view); return false; },
-        compositionstart(view) { editedViews.add(view); return false; },
+        compositionstart(view) { setComposing(true); editedViews.add(view); return false; },
         compositionend: compositionEnd,
         keydown,
       },
@@ -160,14 +172,21 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
   const editor = useEditor(liveOptions);
   useLayoutEffect(() => { currentEditor.current = editor; }, [editor]);
   const edit = (action: () => void) => { if (editor) editedViews.add(editor.view); action(); };
+  // Only expand the full math context when the current block ends in a command.
+  const completionPrefix = (editor: Editor | null) => {
+    if (!editor) return '';
+    const { $from } = editor.state.selection;
+    const tail = $from.parent.textBetween(Math.max(0, $from.parentOffset - 32), $from.parentOffset, '\n', '\ufffc');
+    return /\\[a-zA-Z]*$/.test(tail) ? editor.state.doc.textBetween(0, $from.pos, '\n', '\ufffc') : '';
+  };
   const state = useEditorState({ editor, selector: ({ editor }) => ({
     bold: editor?.isActive('bold') ?? false, italic: editor?.isActive('italic') ?? false,
     heading: editor?.isActive('heading', { level: 2 }) ?? false, bullet: editor?.isActive('bulletList') ?? false,
     code: editor?.isActive('codeBlock') ?? false,
-    before: editor?.state.doc.textBetween(0, editor.state.selection.from, '\n', '\ufffc') ?? '',
+    before: completionPrefix(editor),
     inCode: editor?.isActive('codeBlock') || editor?.isActive('code') || false,
   }) });
-  const completion = disabled || state?.inCode || dismissed === state?.before ? null : latexCompletion(state?.before ?? '', state?.before.length ?? 0);
+  const completion = composing || disabled || state?.inCode || dismissed === state?.before ? null : latexCompletion(state?.before ?? '', state?.before.length ?? 0);
   const choose = (command: LatexCommand) => {
     if (!editor || !completion) return;
     const from = editor.state.selection.from - (completion.to - completion.from);
@@ -176,12 +195,21 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
   useEffect(() => { completionRef.current = completion; chooseRef.current = choose; });
   useLayoutEffect(() => { if (editor && editor.isEditable !== !disabled) editor.setEditable(!disabled, false); }, [editor, disabled]);
   useEffect(() => {
-    if (!editor || editor.view.composing || !sync.receive(value)) return;
-    // Recovery or explicit source changes are applied without producing a second save or resetting a typing cursor.
-    editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false }); lastChange.current = value;
-  }, [editor, value, sync]);
+    if (!editor) return;
+    const returning = !wasActive.current && active;
+    wasActive.current = active;
+    if (!active || editor.view.composing) return;
+    const changed = sync.receive(value);
+    if (returning ? value !== lastChange.current : changed) {
+      // Keep later typing separate from the source replacement in the undo stack.
+      editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      lastChange.current = value;
+    }
+    if (returning && !disabled) editor.view.focus();
+  }, [editor, value, sync, active, disabled]);
   useEffect(() => {
-    if (!editor || !registerTools) return;
+    if (!active || !editor || !registerTools) return;
     const selectedText = () => editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n');
     registerTools({
       placeCaret: point => {
@@ -191,6 +219,7 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
       },
       focus: () => editor.view.focus(), selectedText,
       undo: () => { if (!latest.current.disabled) { editedViews.add(editor.view); editor.commands.undo(); } },
+      redo: () => { if (!latest.current.disabled) { editedViews.add(editor.view); editor.commands.redo(); } },
       selectAll: () => { editor.commands.selectAll(); return selectedText(); },
       selectLasso: points => {
         const segments: NoteTextSegment[] = [];
@@ -211,9 +240,9 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
       },
     });
     return () => registerTools(null);
-  }, [editor, registerTools]);
+  }, [editor, registerTools, active]);
   if (!editor) return <p role="status">편집기를 준비하고 있습니다…</p>;
-  return <div className="note-live-editor" data-testid="markdown-live-editor"
+  return <div hidden={!active} className="note-live-editor" data-testid="markdown-live-editor"
     onInputCapture={event => {
       // TaskItem dispatches its transaction on change, without a beforeinput event.
       if (!disabled && event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
@@ -230,8 +259,8 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
       <button type="button" aria-label="글머리 목록" title="글머리 목록" aria-pressed={state?.bullet} disabled={disabled} onClick={() => edit(() => { editor.chain().focus().toggleBulletList().run(); })}><List size={17} /></button>
       <button type="button" aria-label="코드 블록" title="코드 블록" aria-pressed={state?.code} disabled={disabled} onClick={() => edit(() => { editor.chain().focus().toggleCodeBlock().run(); })}><Code size={17} /></button>
       <button type="button" aria-label="수식 추가" title="수식 추가" disabled={disabled} onClick={() => setMath({ latex: '', kind: 'inline' })}><Sigma size={17} /></button>
-      <NoteImageControl disabled={disabled} busy={imageBusy} onFile={addImage}/>
     </div>}
+    {active && imageHost && createPortal(<NoteImageControl disabled={disabled} busy={imageBusy} onFile={addImage}/>, imageHost)}
     {imageBusy&&<p className="note-image-status" role="status">이미지 읽는 중…</p>}
     {imageError&&<p className="note-image-status" role="alert">{imageError}</p>}
     <EditorContent editor={editor} />

@@ -8,7 +8,7 @@ import { getAuthUser } from '@/shared/api';
 import { isDeviceOnly } from '@/shared/lib/deviceMode';
 import { getSyncClientId, subscribeSyncEvents } from '@/shared/lib/sync';
 import { createNoteSaveQueue, waitForNoteSave } from '@/features/blog';
-import { Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
+import { Type, Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
 import MarkdownSource from './MarkdownSource';
 import NoteInteraction from './NoteInteraction';
 import type { NoteTextTools, RegisterNoteTools } from './noteMobileTools';
@@ -72,6 +72,9 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
   const [recovery, setRecovery] = useState(state !== 'matched' ? draft : null);
   const [status, setStatus] = useState(draftError ? '기기 초안 저장소를 사용할 수 없습니다 — 내보내기 필요' : state === 'matched' ? isDeviceOnly() ? '기기에 저장됨 · 동기화 꺼짐' : '서버에 저장됨' : '복구 확인 필요');
   const [mode, setMode] = useState<'edit' | 'source' | 'preview' | 'split'>('edit');
+  const [imageHost, setImageHost] = useState<HTMLSpanElement | null>(null);
+  const [sourceOpened, setSourceOpened] = useState(false);
+  const sourceActive = mode === 'source' || mode === 'split';
   const [toolsOpen, setToolsOpen] = useState(false);
   const [original, setOriginal] = useState(false);
   const [conversionError,setConversionError]=useState('');
@@ -167,14 +170,15 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
   );
   const viewActions = [
     { label: '실시간 편집', icon: <Pencil size={16} aria-hidden="true" />, pressed: mode === 'edit', run: () => setMode('edit') },
-    { label: '원문', icon: <Code size={16} aria-hidden="true" />, pressed: mode === 'source', run: () => setMode('source') },
-    { label: '나란히', icon: <Columns2 size={16} aria-hidden="true" />, pressed: mode === 'split', run: () => setMode('split') },
+    { label: '원문', icon: <Code size={16} aria-hidden="true" />, pressed: mode === 'source', run: () => { setSourceOpened(true); setMode('source'); } },
+    { label: '나란히', icon: <Columns2 size={16} aria-hidden="true" />, pressed: mode === 'split', run: () => { setSourceOpened(true); setMode('split'); } },
     { label: '미리보기', icon: <Eye size={16} aria-hidden="true" />, pressed: mode === 'preview', run: () => { setMode('preview'); setToolsOpen(false); } },
   ];
   if (mode === 'edit') viewActions.push({ label: '편집 도구', icon: <SlidersHorizontal size={16} aria-hidden="true" />, pressed: toolsOpen, run: () => setToolsOpen(value => !value) });
   const offline = status.endsWith('동기화 꺼짐');
   const pendingSave = /^(저장 중|변경됨|기기에 보관됨)$/.test(status);
   const saveWarning = !offline && !pendingSave && status !== '서버에 저장됨';
+  const saveLabel = offline ? '기기 저장' : saveWarning ? '확인 필요' : pendingSave ? '저장 중' : '저장됨';
   const SaveIcon = saveWarning ? CircleAlert : pendingSave ? LoaderCircle : offline ? CloudOff : Check;
   return <div ref={root} className={`note-document${code ? ' note-document-code' : ''}`} data-note-id={initial.id}>
     {(recovery || needsReview) && <div className="note-notice" role="alert">
@@ -199,14 +203,23 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
       <input aria-label="노트 제목" value={note.title} disabled={!!recovery || needsReview} autoFocus={initial.title === '제목 없음'} onFocus={event => { if (event.target.value === '제목 없음') event.target.select(); }}
         onChange={e => change({ ...noteRef.current, title: e.target.value })}
         onCompositionEnd={e => change({ ...noteRef.current, title: e.currentTarget.value })} />
-      <span className="note-save-status" role="status" data-testid="note-save-status" data-warning={saveWarning} title={status}>
-        <SaveIcon size={16} aria-hidden="true" /><span className="sr-only">{status}</span>
+      <span className="note-save-status" data-warning={saveWarning} title={status}>
+        <SaveIcon size={16} aria-hidden="true" /><span aria-hidden="true">{saveLabel}</span><span className="sr-only" role="status" data-testid="note-save-status">{status}</span>
       </span>
       {markdown && <WorkspaceActionMenu label="보기 설정" triggerClassName="note-heading-action" icon={<SlidersHorizontal size={17} aria-hidden="true" />} actions={viewActions} />}
       <WorkspaceActionMenu label="노트 세부 설정" triggerClassName="note-heading-action" icon={<MoreVertical size={18} aria-hidden="true" />}
         description={status} actions={settingsActions} />
     </div>
-    <NoteInteraction code={!!code} disabled={!!recovery || needsReview} editorTools={editorTools}
+    {saveWarning && !recovery && !needsReview && <div className="note-save-warning" role="alert">
+      <span>{status}</span>
+      {queue.hasPending && status.startsWith('저장 실패') && <button type="button" onClick={() => queue.retry()}>다시 저장</button>}
+    </div>}
+    <NoteInteraction code={!!code} writing={!!markdown && mode !== 'preview'}
+      actions={markdown && mode !== 'preview' && <>
+        {mode === 'edit' && <button type="button" aria-label="서식" title="서식" aria-pressed={toolsOpen}
+          onMouseDown={event => event.preventDefault()} onClick={() => setToolsOpen(open => !open)}><Type size={18}/>서식</button>}
+        <span ref={setImageHost} className="note-image-slot"/>
+      </>} disabled={!!recovery || needsReview} editorTools={editorTools}
       onEdit={() => { if (markdown && mode === 'preview') setMode('edit'); }}>
     {code && <Suspense fallback={<p role="status">코드 편집기 준비 중…</p>}>
       <CodeEditor registerTools={registerTools} content={code} disabled={!!recovery || needsReview}
@@ -226,9 +239,9 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
       {mode === 'preview' && <Suspense fallback={<p>미리보기 준비 중…</p>}><Preview source={converted.content.markdown} /></Suspense>}
     </div>}
     {markdown && <div className={`note-editors note-editors-${mode}`}>
-      {mode === 'edit' && <Suspense fallback={<p role="status">편집기 준비 중…</p>}><LiveEditor registerTools={registerTools} value={markdown.markdown} disabled={!!recovery || needsReview} toolsOpen={toolsOpen} validateImage={validateImage}
-        onChange={value => change({ ...noteRef.current, content: { ...markdown, markdown: value } })} /></Suspense>}
-      {(mode === 'source' || mode === 'split') && <MarkdownSource registerTools={registerTools} value={markdown.markdown} disabled={!!recovery || needsReview} validateImage={validateImage} onChange={value => change({ ...noteRef.current, content: { ...markdown, markdown: value } })} />}
+      <Suspense fallback={<p role="status">편집기 준비 중…</p>}><LiveEditor active={mode === 'edit'} imageHost={imageHost} registerTools={registerTools} value={markdown.markdown} disabled={!!recovery || needsReview} toolsOpen={toolsOpen} validateImage={validateImage}
+        onChange={value => change({ ...noteRef.current, content: { ...markdown, markdown: value } })} /></Suspense>
+      {sourceOpened && <MarkdownSource active={sourceActive} imageHost={imageHost} registerTools={registerTools} value={markdown.markdown} disabled={!!recovery || needsReview} validateImage={validateImage} onChange={value => change({ ...noteRef.current, content: { ...markdown, markdown: value } })} />}
       {(mode === 'preview' || mode === 'split') && <Suspense fallback={<p role="status">미리보기 준비 중…</p>}><Preview source={markdown.markdown} /></Suspense>}
     </div>}
     </NoteInteraction>

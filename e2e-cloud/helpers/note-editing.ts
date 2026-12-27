@@ -48,6 +48,40 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
     test.afterEach(async ({ request }) => {
       for (const id of ids) expect((await request.delete(`${api}/api/notes/${id}`, { headers: { Authorization: `Bearer ${actor.token}` } })).ok()).toBe(true);
     });
+    test('inline paste, caret and history survive preview while source spacing stays intact', async ({ page }) => {
+      await page.goto(`${web}/blog`);
+      const editor = await create(page);
+      await (await markdownSource(page)).fill('오늘 날씨가 좋아요\n\n\n\n끝');
+      await selectNoteView(page, '실시간 편집');
+      const paragraph = editor.locator('p').first();
+      await expect(paragraph).toHaveText('오늘 날씨가 좋아요');
+      await paragraph.click();
+      await editor.press('Home');
+      for (let step = 0; step < 3; step++) await editor.press('ArrowRight');
+      await expect.poll(() => editor.evaluate(() => getSelection()?.focusOffset)).toBe(3);
+      await editor.evaluate(async node => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const data = new DataTransfer();
+        data.setData('text/plain', '정말 ');
+        node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+      });
+      await expect(paragraph).toHaveText('오늘 정말 날씨가 좋아요');
+      await selectNoteView(page, '미리보기');
+      await expect(page.getByTestId('markdown-preview')).toContainText('오늘 정말 날씨가 좋아요');
+      await selectNoteView(page, '실시간 편집');
+      await expect.poll(() => editor.evaluate(node => {
+        const selection = getSelection();
+        return selection && node.contains(selection.focusNode) ? selection.focusOffset : -1;
+      })).toBe(6);
+      await page.getByRole('button', { name: '노트 실행 취소', exact: true }).click();
+      await expect(paragraph).toHaveText('오늘 날씨가 좋아요');
+      await page.getByRole('button', { name: '노트 다시 실행', exact: true }).click();
+      await expect(paragraph).toHaveText('오늘 정말 날씨가 좋아요');
+      await expect(await markdownSource(page)).toHaveValue('오늘 정말 날씨가 좋아요\n\n\n\n끝');
+      await expect(page.getByTestId('note-save-status')).toHaveText('서버에 저장됨');
+      await page.reload();
+      await expect(await markdownSource(page)).toHaveValue('오늘 정말 날씨가 좋아요\n\n\n\n끝');
+    });
     test('both new-note actions work without prompt and expose only compact, accessible editing tools', async ({ page }) => {
       await page.goto(`${web}/blog`); const editor = await create(page);
       await expect(page.getByLabel('노트 제목')).toHaveValue('제목 없음');
@@ -57,7 +91,9 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
       await expect(page.getByRole('toolbar', { name: 'Markdown 서식' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '원문', exact: true })).toHaveCount(0);
       await expect(page.getByText('Markdown을 입력하면 바로 서식이 적용됩니다.', { exact: true })).toHaveCount(0);
-      await selectNoteView(page, '편집 도구');
+      await expect(page.getByRole('button', { name: '이미지 추가', exact: true })).toBeVisible();
+      await expect(page.locator('.note-save-status')).toContainText('저장됨');
+      await page.getByRole('button', { name: '서식', exact: true }).click();
       await expect(page.getByRole('toolbar', { name: 'Markdown 서식' })).toBeVisible();
       await expect((await openNoteView(page)).getByRole('button', { name: '원문', exact: true })).toBeVisible();
       await selectNoteView(page, '미리보기');

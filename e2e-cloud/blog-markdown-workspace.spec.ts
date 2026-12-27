@@ -119,6 +119,8 @@ test('fast route changes, failed saves and reload keep the latest draft', async 
   await page.getByRole('button', { name: '초안 복구', exact: true }).click();
   await expect((await markdownSource(page))).toHaveValue(text);
   await expect(page.getByTestId('note-save-status')).toContainText('저장 실패');
+  await expect(page.getByRole('alert').filter({ hasText: '저장 실패' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '다시 저장', exact: true })).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await page.reload();
   await page.getByRole('button', { name: '초안 복구', exact: true }).click();

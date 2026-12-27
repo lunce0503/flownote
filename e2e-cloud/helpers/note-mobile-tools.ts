@@ -49,7 +49,7 @@ export async function noteWordBounds(page: Page, format: Format, word = 'bravo')
       return { x: box.left + parseFloat(style.paddingLeft) + context.measureText('alpha ').width,
         y: box.top + parseFloat(style.paddingTop), width: context.measureText(word).width, height: parseFloat(style.lineHeight) };
     }
-    const root = document.querySelector(format === 'code' ? '.cm-content' : format === 'live' ? '.note-live-content' : '.note-markdown')!;
+    const root = document.querySelector(format === 'code' ? '.cm-content' : format === 'live' ? '.note-live-content' : '[data-testid=markdown-preview]')!;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode as Text, from = node.data.indexOf(word);
@@ -94,8 +94,14 @@ export function registerNoteMobileTools(engine: 'chromium' | 'webkit') {
         } else if (format === 'preview') await selectNoteView(page, '미리보기');
         const target = format === 'code' ? page.getByRole('textbox', { name: '코드 편집기', exact: true })
           : format === 'source' ? page.getByRole('textbox', { name: 'Markdown 본문', exact: true })
-          : page.locator(format === 'live' ? '.note-live-content' : '.note-markdown');
+          : page.locator(format === 'live' ? '.note-live-content' : '[data-testid=markdown-preview]');
         await expect(target).toBeVisible();
+        if (format !== 'code') {
+          await expect(page.getByRole('button', { name: '노트 올가미', exact: true })).toHaveCount(0);
+          expect(await target.evaluate(node => getComputedStyle(node).touchAction !== 'none'
+            && node.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })))).toBe(true);
+          await page.getByRole('button', { name: '이동 및 선택 도구', exact: true }).click();
+        }
         const surface = page.getByTestId('note-viewport'), touch = await noteTouchDriver(page, engine);
         const choose = async (action: string) => {
           const box = (await surface.boundingBox())!;

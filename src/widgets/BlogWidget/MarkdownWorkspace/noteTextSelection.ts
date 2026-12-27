@@ -95,6 +95,7 @@ export function textareaNoteTools(input: HTMLTextAreaElement): NoteTextTools {
     }),
     scrollElement: input, selectedText, focus: () => input.focus({ preventScroll: true }),
     undo: () => { input.focus({ preventScroll: true }); document.execCommand('undo'); },
+    redo: () => { input.focus({ preventScroll: true }); document.execCommand('redo'); },
     selectAll: () => { input.focus({ preventScroll: true }); input.setSelectionRange(0, input.value.length); return selectedText(); },
     selectLasso: points => {
       return withTextareaMirror(input, positionAt => {

@@ -76,3 +76,6 @@
 .note-save-status { display: inline-flex; flex: none; padding-inline: 4px; color: var(--workspace-muted); }
 .note-save-status[data-warning="true"] { color: #a12d23; }
 .theme-dark .note-save-status[data-warning="true"] { color: #f5a289; }
+.note-save-status { align-items: center; gap: 3px; font-size: 12px; }
+.note-save-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; overflow-wrap: anywhere; background: var(--workspace-sidebar); }
+.note-save-warning button { border: 1px solid var(--workspace-border); }

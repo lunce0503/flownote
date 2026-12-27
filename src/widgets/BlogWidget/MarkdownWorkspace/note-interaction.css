@@ -21,3 +21,13 @@
 .note-viewport .note-live-content,
 .note-viewport textarea[aria-label="Markdown 본문"] { touch-action: none !important; }
 .note-interaction-code .note-viewport { overflow: hidden; }
+.note-write-tools { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 2px 4px; border-bottom: 1px solid var(--workspace-border); }
+.note-write-tools button { min-height: 44px; min-width: 44px; padding: 4px; font-size: 12px; }
+.note-write-tools [aria-expanded] { margin-inline-start: auto; }
+.note-write-tools :is([aria-pressed=true],[aria-expanded=true]) { background: var(--workspace-selected); }
+.note-image-slot { display: contents; }
+.note-view-status:empty, .note-live-editor[hidden], .note-source-editor[hidden] { display: none; }
+.note-interaction[data-gestures=false] .note-viewport { touch-action: auto; -webkit-touch-callout: default; }
+.note-interaction[data-gestures=false] .note-viewport :is(.note-live-content, textarea[aria-label="Markdown 본문"]) {
+  touch-action: auto !important; -webkit-user-select: text; user-select: text;
+}

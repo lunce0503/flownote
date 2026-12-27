@@ -24,7 +24,28 @@ export function createLiveMarkdownParser() {
       }
     };
     repair(tokens);
-    return tokens;
+    // Marked consumes separators after headings but emits separate space
+    // tokens between ordinary paragraphs. Never rewrite fenced code contents.
+    const blocks: Token[] = [];
+    let breaks = 0;
+    const appendGap = (count: number) => {
+      for (let left = count; left > 0; left -= 2) {
+        blocks.push({ type: 'noteSpacing', raw: left > 1 ? '\n\n' : '\n' });
+      }
+    };
+    for (const token of tokens) {
+      if (token.type === 'space') {
+        breaks += token.raw.split('\n').length - 1;
+        continue;
+      }
+      appendGap(breaks - (blocks.length ? 2 : 0));
+      // Tiptap recognizes only backtick fences, even when Marked parsed a tilde fence.
+      if (token.type === 'code' && /^ {0,3}~~~/.test(token.raw)) token.raw = token.raw.replace(/^ {0,3}~+/, '```');
+      blocks.push(token);
+      breaks = token.raw.match(/\n+$/)?.[0].length ?? 0;
+    }
+    if (breaks >= 2) appendGap(breaks);
+    return Object.assign(blocks, { links: tokens.links });
   };
   // Tiptap's option is typed as the singleton although it only uses the
   // instance lexer/use/setOptions surface. Marked supports isolated instances.

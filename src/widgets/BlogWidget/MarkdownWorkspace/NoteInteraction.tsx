@@ -16,8 +16,10 @@ const actions = {
 };
 type Contact = { origin: NotePoint; previous: NotePoint; moved: boolean };
 
-export default function NoteInteraction({ children, disabled, editorTools, onEdit, code = false }: {
+export default function NoteInteraction({ children, disabled, editorTools, onEdit, actions: writingActions, writing, code = false }: {
   code?: boolean;
+  actions?: ReactNode;
+  writing?: boolean;
   children: ReactNode;
   editorTools: RefObject<NoteTextTools | null>;
   disabled: boolean;
@@ -25,6 +27,8 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
 }) {
   const viewport = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useState<NoteTool>('edit');
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const gestures = code || toolsOpen;
   const isNativeControl = useCallback((target: Element) => Boolean(target.closest('button,select,input,summary,a,dialog,[role="dialog"]'))
     || (tool === 'edit' && Boolean(target.closest('.tiptap-mathematics-render,img'))), [tool]);
   const [zoom, setZoom] = useState(1), [baseWidth, setBaseWidth] = useState(0);
@@ -66,13 +70,13 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
   }, [cancel]);
   useEffect(() => {
     const element = viewport.current;
-    if (!element) return;
+    if (!element || !gestures) return;
     const preventNativeHold = (event: TouchEvent) => {
       if (!isNativeControl(event.target as Element)) event.preventDefault();
     };
     element.addEventListener('touchstart', preventNativeHold, { passive: false, capture: true });
     return () => element.removeEventListener('touchstart', preventNativeHold, true);
-  }, [isNativeControl]);
+  }, [isNativeControl, gestures]);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -89,7 +93,7 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
   }, [zoom]);
 
   const tools = () => editorTools.current ?? (content.current
-    ? domNoteTools(content.current.querySelector<HTMLElement>('.note-markdown') ?? content.current) : null);
+    ? domNoteTools(content.current.querySelector<HTMLElement>('[data-testid=markdown-preview]') ?? content.current) : null);
   const zoomTo = (next: number, focus?: NotePoint, anchor?: NotePoint) => {
     const element = viewport.current;
     if (!element) return;
@@ -136,6 +140,7 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
   };
   const block = (event: PointerEvent) => { event.preventDefault(); event.stopPropagation(); };
   const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (!gestures) return;
     lastPointerType.current = event.pointerType;
     if (event.button !== 0 || isNativeControl(event.target as Element)) return;
     if (tool === 'edit' && event.pointerType === 'touch') tools()?.focus();
@@ -219,27 +224,38 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
     if (event.type === 'pointerup' && selected) activate(selected);
   };
 
-  return <section className={`note-interaction${code ? ' note-interaction-code' : ''}`} data-testid="note-interaction" data-tool={tool}>
-    <div className="workspace-tool-surface note-view-tools" role="toolbar" aria-label="노트 이동과 선택 도구">
+  const historyButtons = <>
+    <button type="button" aria-label="노트 실행 취소" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.undo()}><Undo2 size={17} /></button>
+    <button type="button" aria-label="노트 다시 실행" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.redo?.()}><Redo2 size={17} /></button>
+  </>;
+  return <section className={`note-interaction${code ? ' note-interaction-code' : ''}`} data-testid="note-interaction" data-tool={tool} data-gestures={gestures}>
+    {!code && <div className="workspace-tool-surface note-write-tools" role="toolbar" aria-label="노트 작성 도구">
+      {writingActions}
+      {writing && historyButtons}
+      <button type="button" aria-label="이동 및 선택 도구" aria-expanded={toolsOpen}
+        onMouseDown={event => event.preventDefault()} onClick={() => {
+          cancel(); setTool('edit'); setMessage('');
+          if (toolsOpen) zoomTo(1);
+          setToolsOpen(!toolsOpen);
+        }}><Hand size={16} aria-hidden="true" />이동·선택</button>
+    </div>}
+    {gestures && <div className="workspace-tool-surface note-view-tools" role="toolbar" aria-label="노트 이동과 선택 도구">
       {(['edit', 'pan', 'lasso'] as const).map(action => {
         const { Icon, label } = actions[action];
         return <button key={action} type="button" aria-label={`노트 ${label}`} title={label} aria-pressed={tool === action}
           onMouseDown={event => event.preventDefault()} onClick={() => activate(action)}><Icon size={17} aria-hidden="true" /></button>;
       })}
-      {code && <>
-        <button aria-label="노트 실행 취소" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.undo()}><Undo2 size={17} /></button>
-        <button aria-label="노트 다시 실행" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.redo?.()}><Redo2 size={17} /></button>
-      </>}
+      {code && historyButtons}
       <button type="button" aria-label="노트 축소" onClick={() => activate('zoom-out')}><ZoomOut size={17} /></button>
       <button type="button" aria-label="노트 확대율 초기화" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
       <button type="button" aria-label="노트 확대" onClick={() => activate('zoom-in')}><ZoomIn size={17} /></button>
       <button type="button" aria-label="노트 선택 복사" onMouseDown={event => event.preventDefault()} onClick={() => activate('copy')}><Copy size={17} /></button>
-    </div>
+    </div>}
     <div ref={viewport} className="note-viewport" data-testid="note-viewport" data-zoom={zoom} role="region" aria-label="노트 본문 화면" tabIndex={0}
       onInputCapture={() => { setSelectionLength(0); setMessage(''); }}
       onSelectCapture={() => setSelectionLength(tools()?.selectedText().length ?? 0)}
       onPointerDownCapture={down} onPointerMoveCapture={move} onPointerUpCapture={up} onPointerCancelCapture={up}
-      onLostPointerCapture={event => { if (event.target === event.currentTarget) up(event); }} onContextMenu={event => { if (lastPointerType.current === 'touch' && !isNativeControl(event.target as Element)) event.preventDefault(); }}
+      onLostPointerCapture={event => { if (event.target === event.currentTarget) up(event); }} onContextMenu={event => { if (gestures && lastPointerType.current === 'touch' && !isNativeControl(event.target as Element)) event.preventDefault(); }}
       onKeyDownCapture={event => { if (event.key === 'Escape') cancel(); }}>
       <div ref={content} className="note-zoom-content" style={{ zoom: code ? 1 : zoom, width: code ? '100%' : baseWidth || '100%' }}>{children}</div>
     </div>
@@ -256,6 +272,6 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
           style={{ left: NOTE_MENU_INSET + position.x, top: NOTE_MENU_INSET + position.y }} aria-hidden="true"><Icon size={20} /><span>{label}</span></span>;
       })}
     </div>}
-    <p className="note-view-status" role="status" data-testid="note-selection-status">{message || (selectionLength ? `텍스트 ${selectionLength}자 선택` : '길게 눌러 도구 선택 · 올가미로 텍스트 범위 선택')}</p>
+    <p className="note-view-status" role="status" data-testid="note-selection-status">{message || (selectionLength ? `텍스트 ${selectionLength}자 선택` : gestures ? '길게 눌러 도구 선택 · 올가미로 텍스트 범위 선택' : '')}</p>
   </section>;
 }
