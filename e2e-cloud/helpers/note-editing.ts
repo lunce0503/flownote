@@ -51,9 +51,10 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
     test('inline paste, caret and history survive preview while source spacing stays intact', async ({ page }) => {
       await page.goto(`${web}/blog`);
       const editor = await create(page);
-      await (await markdownSource(page)).fill('오늘 날씨가 좋아요\n\n\n\n끝');
+      const prefix = '앞 문단\n\n'.repeat(60);
+      await (await markdownSource(page)).fill(prefix + '오늘 날씨가 좋아요\n\n\n\n끝');
       await selectNoteView(page, '실시간 편집');
-      const paragraph = editor.locator('p').first();
+      const paragraph = editor.locator('p').nth(60);
       await expect(paragraph).toHaveText('오늘 날씨가 좋아요');
       await paragraph.click();
       await editor.press('Home');
@@ -73,14 +74,15 @@ export function registerNoteEditing(width: number, engine: 'chromium' | 'webkit'
         const selection = getSelection();
         return selection && node.contains(selection.focusNode) ? selection.focusOffset : -1;
       })).toBe(6);
+      await expect(paragraph).toBeInViewport();
       await page.getByRole('button', { name: '노트 실행 취소', exact: true }).click();
       await expect(paragraph).toHaveText('오늘 날씨가 좋아요');
       await page.getByRole('button', { name: '노트 다시 실행', exact: true }).click();
       await expect(paragraph).toHaveText('오늘 정말 날씨가 좋아요');
-      await expect(await markdownSource(page)).toHaveValue('오늘 정말 날씨가 좋아요\n\n\n\n끝');
+      await expect(await markdownSource(page)).toHaveValue(prefix + '오늘 정말 날씨가 좋아요\n\n\n\n끝');
       await expect(page.getByTestId('note-save-status')).toHaveText('서버에 저장됨');
       await page.reload();
-      await expect(await markdownSource(page)).toHaveValue('오늘 정말 날씨가 좋아요\n\n\n\n끝');
+      await expect(await markdownSource(page)).toHaveValue(prefix + '오늘 정말 날씨가 좋아요\n\n\n\n끝');
     });
     test('both new-note actions work without prompt and expose only compact, accessible editing tools', async ({ page }) => {
       await page.goto(`${web}/blog`); const editor = await create(page);

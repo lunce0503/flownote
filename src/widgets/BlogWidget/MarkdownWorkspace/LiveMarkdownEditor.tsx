@@ -206,7 +206,12 @@ export default function LiveMarkdownEditor({ active, imageHost, value, disabled,
       editor.view.dispatch(closeHistory(editor.state.tr));
       lastChange.current = value;
     }
-    if (returning && !disabled) editor.view.focus();
+    if (returning && !disabled) {
+      editor.view.focus();
+      // Hiding the editor can collapse its scroll container even with the
+      // selection intact. Reveal the restored caret through nested scrollers.
+      editor.view.dispatch(editor.state.tr.scrollIntoView());
+    }
   }, [editor, value, sync, active, disabled]);
   useEffect(() => {
     if (!active || !editor || !registerTools) return;
