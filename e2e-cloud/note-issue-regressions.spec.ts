@@ -1,3 +1,4 @@
+import { selectNoteView } from './helpers/markdown';
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createCloudActor, stagingApi as api, stagingWeb as web } from './helpers/accounts';
@@ -77,4 +78,50 @@ test('reconnect revalidates revision without false review and resumes pending sa
     const stream=await(await recovered).createReadStream();let body='';for await(const chunk of stream!) body+=chunk.toString();
     expect(JSON.parse(body).content.text).toBe('preserve this local draft');
   } finally { await page.context().setOffline(false);await request.delete(api+'/api/notes/'+id,{headers});await request.post(api+'/api/users/logout-all',{headers}); }
+});
+
+test('first checkbox click, literal text, transient retry and fast exit persist on the server', async ({page,request}) => {
+  const actor = await createCloudActor(request), id = randomUUID();
+  const headers = { Authorization: 'Bearer ' + actor.token };
+  const path = '/blog/' + id;
+  const read = async () => (await (await request.get(api + '/api/notes/' + id, {headers})).json()).content.markdown;
+  const markdown = '예시 <name> 확인\n\n- [ ] 할 일';
+  expect((await request.post(api + '/api/notes', {headers, data: {id, title: 'Save integrity', content: {format:'markdown', version:1, markdown}, revision:1, client_id:randomUUID()}})).ok()).toBe(true);
+  try {
+    await page.context().addCookies([{name:'__Host-flownote_session',value:actor.token,url:web,secure:true,httpOnly:true,sameSite:'Strict'}]);
+    await page.addInitScript(user=>localStorage.setItem('flownote_auth_user',JSON.stringify(user)),actor.user);
+    await page.goto(web + path);
+    const editor = page.getByRole('textbox',{name:'노트 편집',exact:true});
+    const checkbox = editor.getByRole('checkbox');
+    await checkbox.check();
+    await expect.poll(read, {timeout:7000}).toContain('- [x] 할 일');
+    await page.reload();
+    await expect(checkbox).toBeChecked();
+    await expect(editor).toContainText('예시 <name> 확인');
+    await selectNoteView(page, '미리보기');
+    await expect(page.getByTestId('markdown-preview')).toContainText('예시 <name> 확인');
+    await expect(page.getByTestId('markdown-preview').locator('name')).toHaveCount(0);
+    await selectNoteView(page, '실시간 편집');
+    let attempts = 0;
+    await page.route('**/web-api/api/notes', route => {
+      if (route.request().method() === 'POST' && ++attempts === 1) return route.fulfill({status:503,json:{}});
+      return route.continue();
+    });
+    await editor.press('Control+Home');
+    await page.keyboard.insertText('재시도 ');
+    await expect.poll(read).toContain('재시도 예시 <name> 확인');
+    expect(attempts).toBe(2);
+    await expect(page.getByTestId('note-save-status')).toHaveText('서버에 저장됨');
+    await editor.press('Control+Home');
+    await page.keyboard.insertText('이동 ');
+    await page.getByRole('button',{name:'작업 공간으로',exact:true}).click();
+    await expect(page).toHaveURL(/\/canvas$/);
+    await expect.poll(read).toContain('이동 재시도 예시 <name> 확인');
+    await page.goto(web + path);
+    await expect(editor).toContainText('이동 재시도 예시 <name> 확인');
+    await expect(checkbox).toBeChecked();
+  } finally {
+    await request.delete(api + '/api/notes/' + id, {headers});
+    await request.post(api + '/api/users/logout-all', {headers});
+  }
 });

@@ -14,3 +14,13 @@ test('task lists preserve later headings, bold and Korean across Markdown reload
     assert.equal(parsed.content[0].content[0].attrs.checked, true);
   }
 });
+
+test('literal placeholders stay text in inline, block and checklist Markdown', () => {
+  const manager = new MarkdownManager({ marked: createLiveMarkdownParser(), extensions: [StarterKit, TaskList, TaskItem] });
+  for (const source of ['예시 <name> 확인', '<name>', '- [ ] <name> 확인', '예시 <test>본문</test>']) {
+    const tokens = createLiveMarkdownParser().lexer(source);
+    assert.doesNotMatch(JSON.stringify(tokens), /"type":"html"/);
+    const saved = manager.serialize(manager.parse(source));
+    assert.equal(saved,source);
+  }
+});

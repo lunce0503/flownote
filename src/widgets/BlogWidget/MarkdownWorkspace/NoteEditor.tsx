@@ -126,7 +126,7 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
       if (reconnect) retryAfterCheck = true;
       if (reconnect || changed) void checkRemote();
     });
-    return () => { abort.abort(); window.removeEventListener('beforeunload', beforeUnload); unsubscribe(); queue.pause(); };
+    return () => { abort.abort(); window.removeEventListener('beforeunload', beforeUnload); unsubscribe(); queue.leave(); };
   }, [owner, initial.id, queue, draft, state]);
   const change = (next: BlockDataProps) => {
     try { assertCodeNoteFits(next); } catch (error) { setStatus(error instanceof Error ? error.message : '코드 파일의 크기를 확인해주세요.'); return; }

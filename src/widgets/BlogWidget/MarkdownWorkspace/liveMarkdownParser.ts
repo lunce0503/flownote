@@ -4,7 +4,11 @@ import { Marked, marked, type Token, type TokensList } from 'marked';
 // marked's shared tokenizer, leaving later inline token arrays empty.
 // Repair only those unparsed inline arrays after block lexing completes.
 export function createLiveMarkdownParser() {
-  const parser = new Marked();
+  // Note HTML is inert text. Do not let Tiptap's DOM parser strip placeholders
+  // such as <name> or treat typed tags as document structure on reload.
+  const parser = new Marked({
+    tokenizer: { html: () => undefined, tag: () => undefined },
+  });
   const lex = parser.lexer.bind(parser);
   parser.lexer = (source: string, options?: Parameters<typeof lex>[1]): TokensList => {
     const tokens = lex(source, options);

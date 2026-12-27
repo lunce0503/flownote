@@ -213,7 +213,13 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
     return () => registerTools(null);
   }, [editor, registerTools]);
   if (!editor) return <p role="status">편집기를 준비하고 있습니다…</p>;
-  return <div className="note-live-editor" data-testid="markdown-live-editor">
+  return <div className="note-live-editor" data-testid="markdown-live-editor"
+    onInputCapture={event => {
+      // TaskItem dispatches its transaction on change, without a beforeinput event.
+      if (!disabled && event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
+        editedViews.add(editor.view);
+      }
+    }}>
     {toolsOpen && <div className="note-live-formatting" role="toolbar" aria-label="Markdown 서식">
       <button type="button" aria-label="굵게" title="굵게" aria-pressed={state?.bold} disabled={disabled} onClick={() => edit(() => { editor.chain().focus().toggleBold().run(); })}><Bold size={17} /></button>
       <button type="button" aria-label="기울임" title="기울임" aria-pressed={state?.italic} disabled={disabled} onClick={() => edit(() => { editor.chain().focus().toggleItalic().run(); })}><Italic size={17} /></button>

@@ -8,7 +8,7 @@ import 'katex/dist/katex.min.css';
 export default function MarkdownPreview({ source }: { source: string }) {
   return <div className="note-markdown" data-testid="markdown-preview">
     <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { trust: false, strict: 'warn' }]]}
-      skipHtml urlTransform={(url,_key,node)=>node.tagName==='img'?safeMarkdownImageUrl(url):safeMarkdownUrl(url)}
+      urlTransform={(url,_key,node)=>node.tagName==='img'?safeMarkdownImageUrl(url):safeMarkdownUrl(url)}
       components={{ a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
         img: ({ src, alt }) => src ? <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" /> : <span>{alt} (차단된 이미지)</span> }}>
       {source}
