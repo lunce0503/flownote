@@ -93,8 +93,12 @@ test('first checkbox click, literal text, transient retry and fast exit persist 
     await page.goto(web + path);
     const editor = page.getByRole('textbox',{name:'노트 편집',exact:true});
     const checkbox = editor.getByRole('checkbox');
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
     await checkbox.check();
-    await expect.poll(read, {timeout:7000}).toContain('- [x] 할 일');
+    await expect(checkbox.locator('xpath=ancestor::li[1]')).toHaveAttribute('data-checked','true');
+    await expect.poll(read).toContain('- [x] 할 일');
+    await expect(page.getByTestId('note-save-status')).toHaveText('서버에 저장됨');
     await page.reload();
     await expect(checkbox).toBeChecked();
     await expect(editor).toContainText('예시 <name> 확인');
@@ -120,6 +124,7 @@ test('first checkbox click, literal text, transient retry and fast exit persist 
     await page.goto(web + path);
     await expect(editor).toContainText('이동 재시도 예시 <name> 확인');
     await expect(checkbox).toBeChecked();
+    expect(errors).toEqual([]);
   } finally {
     await request.delete(api + '/api/notes/' + id, {headers});
     await request.post(api + '/api/users/logout-all', {headers});

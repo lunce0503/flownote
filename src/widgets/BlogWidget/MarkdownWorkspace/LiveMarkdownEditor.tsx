@@ -217,6 +217,9 @@ export default function LiveMarkdownEditor({ value, disabled, toolsOpen, onChang
     onInputCapture={event => {
       // TaskItem dispatches its transaction on change, without a beforeinput event.
       if (!disabled && event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
+        // On mobile, focus can append a trailing paragraph synchronously.
+        // Finish it before TaskItem creates its change transaction.
+        editor.view.dom.focus({ preventScroll: true });
         editedViews.add(editor.view);
       }
     }}>
