@@ -67,11 +67,24 @@ test('stores a textbook, opens its cover first, resumes pages and bookmarks, and
   await page.getByRole('button', { name: '읽기 계속', exact: true }).click();
   await expect(page.getByRole('status', {name:'현재 읽기 위치'})).toContainText('저장됨');
   await page.reload();
-  await expect(page.getByRole('tab', { name: title, exact: true })).toHaveAttribute('aria-selected', 'true');
+  const pdfTab = page.getByRole('tab', { name: title, exact: true });
+  await expect(pdfTab).toHaveAttribute('aria-selected', 'true');
   await expect(canvas).toHaveAttribute('data-page', '2');
-  await openWorkspaceFromReader(page);
-  await page.getByRole('tab', { name: title, exact: true }).click();
-  await expect(canvas).toHaveAttribute('data-page', '2');
+  const openWithKey = (key: 'Enter' | 'Space') => openWorkspaceFromReader(page, async button => {
+    await expect(button.getByText('작업 공간', { exact: true })).toBeVisible();
+    await expect(button.locator('svg.lucide-folder-open')).toBeVisible();
+    await page.getByRole('button', { name: '탭 추가', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await page.keyboard.press(key);
+  });
+  await test.step('opens the workspace with Enter and resumes page two', async () => {
+    await openWithKey('Enter');
+    await expect(pdfTab).toHaveCount(1);
+    await expect(pdfTab).toHaveAttribute('aria-selected', 'false');
+    await pdfTab.click();
+    await expect(canvas).toHaveAttribute('data-page', '2');
+  });
   const spine = page.getByRole('button', { name: `${title} 표지 보기` });
   await page.goto(`${web}/library`);
   await spine.click();
@@ -79,7 +92,13 @@ test('stores a textbook, opens its cover first, resumes pages and bookmarks, and
   await cover.getByRole('button', { name: '2쪽부터 이어 읽기' }).click();
   await expect(canvas).toHaveAttribute('data-page', '2');
   await showReaderTools(page);
-  await openWorkspaceFromReader(page);
+  await test.step('opens the workspace with Space without turning the PDF page', async () => {
+    await openWithKey('Space');
+    await expect(pdfTab).toHaveCount(1);
+    await expect(pdfTab).toHaveAttribute('aria-selected', 'false');
+    await pdfTab.click();
+    await expect(canvas).toHaveAttribute('data-page', '2');
+  });
   await page.goto(`${web}/library`);
   await spine.click();
   await page.getByRole('dialog').getByLabel('분야 / 칸막이').fill('응용수학');
@@ -134,6 +153,11 @@ test('invalid files and failed storage do not publish an empty book', async ({ p
   await dialog.getByRole('button', { name: '대화상자 닫기' }).click();
   await page.reload();
   await expect(page.getByRole('heading', { name: '당신의 첫 전공서를 꽂아 보세요' })).toBeVisible();
+  await page.goto(`${web}/canvas/pdf/${randomUUID()}`);
+  const recovery = page.getByRole('alert').getByRole('link', { name: '책장으로 돌아가기', exact: true });
+  await expect(recovery).toHaveAttribute('href', '/library');
+  await recovery.click();
+  await expect(page.getByRole('heading', { name: '전공서 책장' })).toBeVisible();
 });
 test('another signed-in account cannot see or replace the existing device library', async ({ page, request }) => {
   await page.goto(`${web}/library`); await add(page);
