@@ -1,4 +1,4 @@
-import { showReaderTools, openReaderSettings, setReaderRegion } from './helpers/reader';
+import { openWorkspaceFromReader, showReaderTools, openReaderSettings, setReaderRegion } from './helpers/reader';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -69,17 +69,23 @@ test('stores a textbook, opens its cover first, resumes pages and bookmarks, and
   await page.reload();
   await expect(page.getByRole('tab', { name: title, exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(canvas).toHaveAttribute('data-page', '2');
-  await page.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
+  await openWorkspaceFromReader(page);
+  await page.getByRole('tab', { name: title, exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-page', '2');
+  const spine = page.getByRole('button', { name: `${title} 표지 보기` });
+  await page.goto(`${web}/library`);
+  await spine.click();
   await expect(cover).toBeVisible();
   await cover.getByRole('button', { name: '2쪽부터 이어 읽기' }).click();
   await expect(canvas).toHaveAttribute('data-page', '2');
   await showReaderTools(page);
-  await page.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
+  await openWorkspaceFromReader(page);
+  await page.goto(`${web}/library`);
+  await spine.click();
   await page.getByRole('dialog').getByLabel('분야 / 칸막이').fill('응용수학');
   await page.getByRole('button', { name: '제목·분야 저장' }).click();
   await expect(page.getByRole('dialog').getByText('응용수학', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '대화상자 닫기' }).click();
-  const spine = page.getByRole('button', { name: `${title} 표지 보기` });
   await expect(spine.locator('.library-spine-title')).toHaveCSS('writing-mode', 'vertical-rl');
   await expect(page.getByRole('region', { name: '응용수학 선반' })).toBeVisible();
   await spine.click();

@@ -1,7 +1,7 @@
 import {test,expect,type APIRequestContext} from '@playwright/test';
 import {randomUUID,createHash} from 'node:crypto';
 import {readerPdf} from '../../../flownote-desktop/scripts/reader-web-smoke.mjs';
-import {showReaderTools} from './reader';
+import {openWorkspaceFromReader,showReaderTools} from './reader';
 const api='https://flownote-api-staging.up.railway.app',web='https://flownote-react-staging.vercel.app';
 async function upload(request:APIRequestContext,token:string){const pdf=readerPdf(),id=randomUUID(),headers={Authorization:'Bearer '+token},book={id,title:'Synthetic full-window PDF',subject:'수학',pages:3,page:2,bookmarks:[2],favorite:false,cover:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',filename:'viewport.pdf',bytes:pdf.length,createdAt:new Date().toISOString()};const r=await request.post(api+'/api/library/uploads',{headers,data:{book}});expect(r.ok()).toBe(true);const session=await r.json();expect((await request.put(api+`/api/library/uploads/${session.id}/chunks/0`,{headers:{...headers,'Content-Type':'application/octet-stream','X-Chunk-Sha256':createHash('sha256').update(pdf).digest('hex')},data:pdf})).ok()).toBe(true);expect((await request.post(api+`/api/library/uploads/${session.id}/complete`,{headers})).ok()).toBe(true);return book;}
 export function registerReaderViewport(spec:{width:number;height:number;engine:'chromium'|'webkit';app:boolean}) {test.describe(`reader in workspace ${spec.width} ${spec.engine}`,()=>{
@@ -17,7 +17,7 @@ export function registerReaderViewport(spec:{width:number;height:number;engine:'
    await showReaderTools(page);const after=await metrics();expect(after.pdfWidth).toBe(m.pdfWidth);expect(after.pdfHeight).toBe(m.pdfHeight);
    await page.getByRole('button',{name:'두 쪽 보기',exact:true}).click();await expect.poll(()=>page.getByTestId('library-pdf-page').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-page')))).toEqual(['1','2']);await expect(page.getByTestId('library-pdf-text').first()).toBeVisible();
    await page.setViewportSize({width:spec.height,height:spec.width});await expect.poll(async()=>{const view=await metrics();return view.y+view.height<=view.viewportHeight+2;}).toBe(true);await expect.poll(()=>page.getByTestId('library-pdf-page').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-page')))).toEqual(['1','2']);expect((await metrics()).requests).toBe(0);await page.screenshot({path:test.info().outputPath(`full-window-${spec.width}.png`),fullPage:true});
-   await page.getByRole('button',{name:'책장으로 돌아가기',exact:true}).click();await expect(page.locator('.book-reader')).toHaveCount(0);if(spec.app)await expect(page.locator('.android-navigation')).toBeVisible();else await expect(page.locator('[data-app-header]')).toBeVisible();
+   await openWorkspaceFromReader(page);if(spec.app)await expect(page.locator('.android-navigation')).toBeVisible();else await expect(page.locator('[data-app-header]')).toBeVisible();
   }finally{const r=await request.get(api+`/api/library/books/${book.id}`,{headers});expect(r.ok()).toBe(true);expect((await request.delete(api+`/api/library/books/${book.id}?revision=${(await r.json()).revision}`,{headers})).ok()).toBe(true);}
  });
 });

@@ -1,4 +1,4 @@
-import { showReaderTools } from './helpers/reader';
+import { openWorkspaceFromReader, showReaderTools } from './helpers/reader';
 import { expect, test, devices, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { randomUUID, createHash } from 'node:crypto';
 import { textbookPdf } from '../../flownote-desktop/scripts/library-fixture.mjs';
@@ -218,8 +218,9 @@ test.describe('iPad WebKit cloud reader', () => {
       await expect(b.getByRole('region', { name: '저장한 단어장' })).toContainText('textbook');
       await b.getByRole('button', { name: '대화상자 닫기' }).click();
       await showReaderTools(b);
-      await b.getByRole('button', { name: '책장으로 돌아가기', exact: true }).click();
-      await b.getByRole('button', { name: '대화상자 닫기' }).click();
+      await openWorkspaceFromReader(b);
+      await b.goto(`${web}/library`);
+      await expect(b.getByRole('button', { name: 'Renamed cross-device book 표지 보기' })).toBeVisible();
       await remove(request, actor, book.id);
       await b.reload(); await expect(b.getByRole('button', { name: 'Renamed cross-device book 표지 보기' })).toHaveCount(0);
     } finally { await first.close(); await second.close(); await remove(request, actor, book.id); }

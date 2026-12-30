@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Minus, Plus, MoreVertical, Search, BookOpen, Columns2, File, SlidersHorizontal } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, Minus, Plus, MoreVertical, Search, BookOpen, Columns2, File, SlidersHorizontal } from 'lucide-react';
 import { bookPage, openBookPdf, readBookFile, readerPages, stepReaderPage, createWheelPager, swipePageDirection, type Book, type ReadingRegion, type BookChange, type ReaderLayout } from '@/features/library';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { WorkspaceIcon } from '@/shared/ui/featureIcons';
 import ReaderDictionary from './ReaderDictionary';
 import LibraryDialog from './LibraryDialog';
 import ReaderPage from './ReaderPage';
@@ -12,9 +13,9 @@ const fitZoom = 1;
 const maxZoom = 3;
 const clampZoom = (zoom: number) => Math.min(maxZoom, Math.max(fitZoom, Math.round(zoom * 100) / 100));
 
-export default function BookReader({ book, owner, initialPage, onPageChange, back, savePage, bookmark, change }: {
+export default function BookReader({ book, owner, initialPage, onPageChange, onNavigateToWorkspace, savePage, bookmark, change }: {
   initialPage?: number; onPageChange: (page: number) => void;
-  book: Book; owner: string; back: () => void; savePage: (page: number) => Promise<void>; bookmark: (page: number) => void; change: (change: BookChange) => Promise<void>;
+  book: Book; owner: string; onNavigateToWorkspace: () => void; savePage: (page: number) => Promise<void>; bookmark: (page: number) => void; change: (change: BookChange) => Promise<void>;
 }) {
   const preference = `flownote.reader-layout:${owner}:${book.id}`;
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null), [page, setPage] = useState(initialPage ?? book.page);
@@ -183,7 +184,9 @@ export default function BookReader({ book, owner, initialPage, onPageChange, bac
       <button role="menuitem" onClick={() => { setDictionary({ term: '', page }); setMenu(false); }}><BookOpen size={17} />사전·단어장</button>
     </div>}
     <header className="reader-floating-header">
-      <button onClick={back} aria-label="책장으로 돌아가기"><ArrowLeft size={18} /><span>책장</span></button>
+      <button type="button" onClick={onNavigateToWorkspace} aria-label="작업 공간으로" title="작업 공간으로">
+        <WorkspaceIcon size={18} aria-hidden="true" /><span>작업 공간</span>
+      </button>
       <h1 title={book.title}>{book.title}</h1>
       <div className="reader-layout-switch" role="group" aria-label="페이지 배치">
         <button aria-label="한 쪽 보기" aria-pressed={layout === 'single'} onClick={() => setSpread('single')}><File size={18} /><span>한 쪽</span></button>

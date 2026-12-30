@@ -41,7 +41,7 @@ function WorkspaceBook({ owner, bookId }: { owner: string; bookId: string }) {
   const rememberPage = useCallback((page: number) => updateTab?.(pathname, { page }), [pathname, updateTab]);
 
   return <div className="workspace-surface textbook-library workspace-pdf-reader">
-    {book ? <BookReader book={book} owner={owner} initialPage={initialPage} onPageChange={rememberPage} back={() => navigate('/library', { state: { bookId } })}
+    {book ? <BookReader book={book} owner={owner} initialPage={initialPage} onPageChange={rememberPage} onNavigateToWorkspace={() => navigate('/canvas')}
       savePage={savePage} change={change} bookmark={page => { void change({ type: 'bookmark', page }).catch(() => setError('책갈피를 저장하지 못했습니다.')); }} /> : (
       <div className="workspace-pdf-message" role={error ? 'alert' : 'status'}>{error || 'PDF를 불러오는 중…'} {error && <Link to="/library">책장으로 돌아가기</Link>}</div>
     )}
