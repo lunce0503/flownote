@@ -25,6 +25,14 @@ export const WorkspaceTabs = createContext<{
 
 export const useWorkspaceTabs = () => useContext(WorkspaceTabs);
 
+export const WorkspaceRecentSearch = createContext<[string, (search: string) => void] | null>(null);
+
+export function useWorkspaceRecentSearch() {
+  const search = useContext(WorkspaceRecentSearch);
+  if (!search) throw new Error('WorkspaceRecentSearch must be used inside WorkspaceTabsProvider');
+  return search;
+}
+
 export function useWorkspaceTabTitle(title?: string) {
   const { pathname } = useLocation();
   const updateTab = useWorkspaceTabs()?.updateTab;

@@ -7,7 +7,7 @@ import { pauseNoteSave, waitForNoteSave, CodeFileDialog } from '@/features/blog'
 import { getAuthUser } from '@/shared/api';
 import { newWorkspaceId } from '@/shared/lib/deviceMode';
 import { getSyncClientId } from '@/shared/lib/sync';
-import { WorkspaceTabBar, SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, ensureSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
+import { WorkspaceTabBar, SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, ensureSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, useWorkspaceRecentSearch, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
 import {
     createCanvasDocument, deleteCanvasDocument, getCanvasDocuments, getCanvasFolders,
     updateCanvasDocument, type CanvasDocumentSummary, type CanvasFolder,
@@ -53,7 +53,9 @@ function WorkspaceList({ owner }: { owner: string }) {
     const [codeDialog, setCodeDialog] = useState(false);
     const codeInput = useRef<HTMLInputElement>(null);
     const [location, setLocation] = useState('recent');
-    const [search, setSearch] = useState('');
+    const [recentSearch, setRecentSearch] = useWorkspaceRecentSearch();
+    const [locationSearch, setLocationSearch] = useState('');
+    const [search, setSearch] = location === 'recent' ? [recentSearch, setRecentSearch] : [locationSearch, setLocationSearch];
     const [compactExplorer, setCompactExplorer] = useState(() => window.matchMedia('(max-width: 700px)').matches);
     const [explorerOpen, setExplorerOpen] = useState(!compactExplorer);
     const explorerToggle = useRef<HTMLButtonElement>(null);
@@ -330,7 +332,7 @@ function WorkspaceList({ owner }: { owner: string }) {
     const locationName = selectedFolder?.name ?? ({ recent: '최근 항목', all: '모든 파일', unfiled: '미분류' }[location] ?? '사용할 수 없는 폴더');
     const visibleDocuments = workspaceFiles(documents, notes, [], [], location, search, fileKind, sort, workspaceFolders);
     const selectLocation = (next: string) => {
-        setLocation(next); setSearch(''); setFileKind('all');
+        setLocation(next); setRecentSearch(''); setLocationSearch(''); setFileKind('all');
         if (compactExplorer) closeExplorer();
     };
     const handleCreateNote = async (document: Pick<BlockDataProps, 'title' | 'content'> = {

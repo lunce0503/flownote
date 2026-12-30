@@ -1,5 +1,5 @@
 import { BookOpen, FileCode2, FileText, Palette, Plus, Terminal, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorkspaceTabs, WORKSPACE_TERMINAL_PATH, type WorkspaceCreationKind } from '../model/tabs';
 import WorkspaceActionMenu from './WorkspaceActionMenu';
@@ -12,7 +12,7 @@ const creationTypes = [
   { kind: 'code', label: '새 코드 파일', Icon: FileCode2 },
 ] as const;
 
-export default function WorkspaceTabBar() {
+const WorkspaceTabBar = memo(function WorkspaceTabBar() {
   const workspace = useWorkspaceTabs();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -74,4 +74,6 @@ export default function WorkspaceTabBar() {
         { label: '원격 터미널', icon: <Terminal size={16} aria-hidden="true" />, run: () => select(WORKSPACE_TERMINAL_PATH) },
       ]} />
   </div>;
-}
+});
+
+export default WorkspaceTabBar;
