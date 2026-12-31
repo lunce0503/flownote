@@ -198,7 +198,7 @@ test('Android preserves the structured original and saves Markdown through the s
     await expect(page.getByLabel('노트 제목')).toHaveValue('Android edited note');
     await expect((await markdownSource(page))).toHaveValue('**서식 노트 원본** 앱에서 편집');
     await selectNoteView(page, '미리보기');
-    await expect(page.locator('strong').filter({ hasText: '서식 노트 원본' })).toBeVisible();
+    await expect(page.getByTestId('markdown-preview').locator('strong').filter({ hasText: /^서식 노트 원본$/ })).toBeVisible();
   } finally {
     expect((await request.delete(`${api}/api/notes/${id}`, { headers })).ok()).toBeTruthy();
   }
