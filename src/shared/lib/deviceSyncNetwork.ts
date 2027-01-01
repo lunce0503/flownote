@@ -21,3 +21,13 @@ export async function runWithDeviceSyncNetwork<T>(action: () => Promise<T>): Pro
   try { return await action(); }
   finally { activeScopes -= 1; }
 }
+
+// Do not release the sync scope with sibling reads still in flight.
+export async function readSyncBatch<T extends readonly unknown[]>(requests: readonly [...T]) {
+  try {
+    return await Promise.all(requests);
+  } catch (error) {
+    await Promise.allSettled(requests);
+    throw error;
+  }
+}

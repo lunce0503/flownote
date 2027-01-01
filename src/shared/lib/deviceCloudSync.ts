@@ -5,7 +5,7 @@ import { withDeviceWorkspace } from './deviceStorage';
 import { deviceOwner } from './deviceMode';
 import { pendingCloudDraftMessage, pendingDeviceDraftMessage, readCloudDraftBackup, readDeviceDraftBackup } from './devicePendingDrafts';
 import { buildDeviceSyncPlan, prepareOfflineWorkspace } from './deviceSyncModel';
-import { DEVICE_SYNC_HEADER, runWithDeviceSyncNetwork } from './deviceSyncNetwork';
+import { readSyncBatch, DEVICE_SYNC_HEADER, runWithDeviceSyncNetwork } from './deviceSyncNetwork';
 import {
   createWorkspaceSnapshot,
   workspaceSnapshot,
@@ -56,7 +56,7 @@ const downloadCanvasImage = async (image: Item): Promise<Item> => {
   return { ...image, cloudUrl: image.url, url: dataUrl, contentType, byteSize: response.data.size };
 };
 
-const fetchNotes = async (progress: Progress) => {
+const fetchNoteSummaries = async () => {
   const summaries: Item[] = [];
   const cursors = new Set<string>();
   let cursor = '';
@@ -68,11 +68,18 @@ const fetchNotes = async (progress: Progress) => {
     if (cursor && cursors.has(cursor)) throw new Error('노트 목록 페이지가 반복되어 스냅샷을 중단했습니다.');
     if (cursor) cursors.add(cursor);
   } while (cursor);
+  return summaries;
+};
+
+const fetchNoteBodies = async (summaries: Item[], progress: Progress) => {
   const notes: Item[] = [];
-  for (let index = 0; index < summaries.length; index += 1) {
+  // Limit simultaneous full documents, including notes containing embedded images.
+  for (let index = 0; index < summaries.length; index += 2) {
     progress(`노트 저장 중 · ${index + 1}/${summaries.length}`);
-    const response = await axios.get<Item>(api(`/api/notes/${encodeURIComponent(summaries[index].id)}`), { headers: headers() });
-    notes.push(response.data);
+    const batch = await readSyncBatch(summaries.slice(index, index + 2).map(note =>
+      axios.get<Item>(api(`/api/notes/${encodeURIComponent(note.id)}`), { headers: headers() }),
+    ));
+    notes.push(...batch.map(response => response.data));
   }
   return notes;
 };
@@ -83,9 +90,9 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   const session = await axios.get<Item>(api('/api/users/me'), { headers: headers() });
   if (!owner || session.data.id !== owner || deviceOwner() !== owner) throw new Error('서버 로그인 계정이 기기 자료 계정과 다릅니다. 같은 계정으로 다시 로그인해주세요.');
   const result = createWorkspaceSnapshot();
-  result.notes = await fetchNotes(progress);
-  progress('폴더와 플래너 저장 중');
-  const [noteFolders, canvases, canvasFolders, tasks, schedules, diaryDates, workspaceFolders] = await Promise.all([
+  progress('노트 목록과 폴더, 플래너 저장 중');
+  const [summaries, noteFolders, canvases, canvasFolders, tasks, schedules, diaryDates, workspaceFolders] = await readSyncBatch([
+    fetchNoteSummaries(),
     axios.get(api('/api/note-folders'), { headers: headers() }),
     axios.get(api('/api/canvas/documents'), { headers: headers() }),
     axios.get(api('/api/canvas/folders'), { headers: headers() }),
@@ -106,15 +113,28 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   result.schedules = asItems(schedules.data, ['scheduleItems', 'schedule_items']);
 
   const dates = Array.isArray(diaryDates.data) ? diaryDates.data.filter((value): value is string => typeof value === 'string') : [];
+  // Independent reads only. Uploads still follow the plan cursor in order.
+  const [notes] = await readSyncBatch([
+    fetchNoteBodies(summaries, progress),
+    fetchDiaries(dates, result),
+    fetchCanvasContents(result, progress),
+  ]);
+  result.notes = notes;
+  return result;
+}
+
+async function fetchDiaries(dates: string[], result: WorkspaceSnapshot) {
   for (const date of dates) {
     const response = await axios.get<Item>(api('/api/diary'), { params: { date }, headers: headers() });
     if (response.data.id) result.diaries.push(response.data);
   }
+}
 
+async function fetchCanvasContents(result: WorkspaceSnapshot, progress: Progress) {
   for (let index = 0; index < result.canvases.length; index += 1) {
     const canvas = result.canvases[index];
     progress(`캔버스와 이미지 저장 중 · ${index + 1}/${result.canvases.length}`);
-    const [metadata, elements] = await Promise.all([
+    const [metadata, elements] = await readSyncBatch([
       axios.get(api('/api/canvas/metadata'), { params: { canvasId: canvas.id }, headers: headers() }),
       axios.get(api('/api/canvas/elements'), { params: { canvasId: canvas.id }, headers: headers() }),
     ]);
@@ -134,7 +154,6 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
       revision: Number.isFinite(revision) ? revision : 0,
     });
   }
-  return result;
 }
 
 const ensureStorageCapacity = async (snapshot: WorkspaceSnapshot) => {
