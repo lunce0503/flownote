@@ -1,11 +1,1 @@
-import BlogDetailPage from "@/pages/BlogDetailPage";
-
-const BlogDetail = () => {
-    return (
-        <div>
-            <BlogDetailPage />
-        </div>
-    );
-}
-
-export default BlogDetail;
+export { default } from '@/pages/BlogDetailPage';

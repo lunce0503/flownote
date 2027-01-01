@@ -1,4 +1,4 @@
-import { markdownSource, noteSettings } from './helpers/markdown';
+import { checkRotatedNoteAssistant, markdownSource, noteSettings } from './helpers/markdown';
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
@@ -52,6 +52,7 @@ test('iOS shared notes save through the cloud and export exact Markdown and cale
     content: { format: 'markdown', version: 1, markdown }, created_at: new Date().toISOString(), revision: 1, client_id: randomUUID() } })).ok()).toBeTruthy();
   try {
     await page.goto(`/blog/${id}`); await expect((await markdownSource(page))).toHaveValue(markdown);
+    await checkRotatedNoteAssistant(page);
     const updated = markdown + '\n저장 동기화'; await (await markdownSource(page)).fill(updated);
     await expect.poll(async () => (await (await request.get(`${api}/api/notes/${id}`, { headers })).json()).content.markdown).toBe(updated);
     await noteSettings(page);
