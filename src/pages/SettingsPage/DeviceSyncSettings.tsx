@@ -15,27 +15,50 @@ export default function DeviceSyncSettings() {
     void withDeviceWorkspace(false, state => state.sync.recovery.length).then(setRecoveryCount).catch(() => {});
   }, [local]);
   const change = async () => {
+    if (busy) return;
+    const owner = deviceOwner();
     const message = local
       ? '동기화를 켤까요? 서버의 최신 변경과 이 기기의 오프라인 변경을 안전하게 조정해 업로드합니다. 충돌한 다른 버전은 복구본으로 보존합니다.'
       : '동기화를 끌까요? 먼저 서버의 노트·캔버스·이미지·책장 PDF·플래너를 이 기기에 저장합니다. 준비가 끝난 뒤부터 서버 저장과 실시간 수신을 중지합니다.';
     if (!window.confirm(message)) return;
     setBusy(true); setError(''); setProgress('준비 중');
-    try {
+    const transition = async () => {
+      const checkAccount = () => {
+        if (!owner || deviceOwner() !== owner || isDeviceOnly() !== local) throw new Error('계정이나 동기화 모드가 변경됐습니다. 설정을 다시 열어주세요.');
+      };
+      checkAccount();
       if (local) {
         const result = await reconcileDeviceToCloud(setProgress);
         setProgress('책장과 단어장을 클라우드에 동기화하고 있습니다');
         const { reconcileLibraryToCloud } = await import('@/features/library');
-        await reconcileLibraryToCloud(deviceOwner());
+        checkAccount();
+        performance.mark('workspace:sync:library');
+        await reconcileLibraryToCloud(owner);
+        checkAccount();
         setDeviceOnly(false);
+        performance.mark('workspace:sync:enabled');
         if (result.conflicts > 0) setProgress(`${result.conflicts}개 충돌을 조정하고 다른 버전을 복구본에 보존했습니다.`);
       } else {
         const { cacheLibraryForOffline } = await import('@/features/library');
-        await cacheLibraryForOffline(deviceOwner(), setProgress);
+        checkAccount();
+        await cacheLibraryForOffline(owner, setProgress);
+        checkAccount();
         await prepareDeviceOffline(setProgress);
+        checkAccount();
         setDeviceOnly(true);
       }
       window.dispatchEvent(new Event('flownote-device-mode-changing'));
       window.location.replace('/settings');
+    };
+    try {
+      if (navigator.locks) {
+        await navigator.locks.request('flownote-device-transition:' + owner, { ifAvailable: true }, lock => {
+          if (!lock) throw new Error('다른 탭에서 동기화 전환 중입니다.');
+          return transition();
+        });
+      } else {
+        await transition();
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '전환하지 못했습니다. 기기 저장소·네트워크·저장 공간을 확인해주세요.');
       setBusy(false); setProgress('');

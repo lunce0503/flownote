@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { LineElement, CanvasSavePayload } from '@/entities/canvas';
 import { authHeaders } from '@/shared/api';
 import { isAbortError, type CanvasSaveTrigger } from './canvasPersistenceModel';
-import { isDeviceOnly, isDeviceModeTransitioning } from '@/shared/lib/deviceMode';
+import { deviceOwner, isDeviceOnly, isDeviceModeTransitioning } from '@/shared/lib/deviceMode';
 import { withDeviceWorkspace } from '@/shared/lib/deviceStorage';
 import { handleDeviceCanvas } from '@/shared/lib/deviceWorkspace';
 
@@ -107,25 +107,31 @@ window.addEventListener('flownote-device-mode-changing', () => {
   canvasSocket?.disconnect(); canvasSocket = null; canvasSocketUrl = null;
 });
 
+const openCanvasSocket = (socketUrl: string, isolated = false) => io(new URL(socketUrl).origin, {
+  path: "/web-api/socket.io",
+  addTrailingSlash: false,
+  transports: ["polling"],
+  extraHeaders: authHeaders(),
+  withCredentials: true,
+  forceNew: isolated,
+  reconnection: !isolated,
+  autoConnect: true,
+});
+
 export const getCanvasSocket = (socketUrl: string) => {
   if (isDeviceModeTransitioning()) throw new CanvasSocketError('작업 공간 전환 중입니다.', 503, false);
   if (isDeviceOnly()) { canvasSocket?.disconnect(); canvasSocket = null; throw new CanvasSocketError('기기 전용 모드에서는 실시간 연결을 사용하지 않습니다.', 503, false); }
   if (!canvasSocket || canvasSocketUrl !== socketUrl) {
     canvasSocket?.disconnect();
     canvasSocketUrl = socketUrl;
-    canvasSocket = io(new URL(socketUrl).origin, {
-      path: "/web-api/socket.io",
-      addTrailingSlash: false,
-      transports: ["polling"],
-      extraHeaders: authHeaders(),
-      withCredentials: true,
-      autoConnect: true,
-    });
+    canvasSocket = openCanvasSocket(socketUrl);
+    canvasSocket.on('connect', () => performance.mark('workspace:socket:connected'));
+    canvasSocket.on('disconnect', () => performance.mark('workspace:socket:disconnected'));
   }
   return canvasSocket;
 };
 
-export const emitCanvasSocket = <T,>(
+export const emitCanvasSocket = async <T,>(
   socketUrl: string,
   eventName: string,
   payload: Record<string, unknown>,
@@ -135,12 +141,18 @@ export const emitCanvasSocket = <T,>(
   (!isDeviceOnly() && typeof payload.canvasId === 'string' && payload.canvasId.startsWith('device-')) ? Promise.reject(new CanvasSocketError('기기 전용 자료를 서버로 전송하지 않습니다.', 403, false)) :
   isDeviceOnly() ? (init?.signal?.aborted ? Promise.reject(new DOMException('Aborted', 'AbortError'))
     : withDeviceWorkspace(eventName !== 'canvas:load', state => handleDeviceCanvas(state, eventName, payload) as T)) :
+  sendWithAck<T>(getCanvasSocket(socketUrl), eventName, payload, init)
+);
+
+const sendWithAck = <T,>(
+  socket: Socket, eventName: string, payload: Record<string, unknown>,
+  init?: Pick<RequestInit, "signal"> & { timeoutMs?: number },
+): Promise<T> =>
   new Promise((resolve, reject) => {
     if (canvasMessageBytes(payload) > CANVAS_SOCKET_SAFE_BYTES) {
       reject(new CanvasSocketError("소켓 전송 크기를 초과했습니다.", 413, false));
       return;
     }
-    const socket = getCanvasSocket(socketUrl);
     const rejectAbort = () => reject(new DOMException("Socket request aborted", "AbortError"));
 
     if (init?.signal?.aborted) {
@@ -153,6 +165,9 @@ export const emitCanvasSocket = <T,>(
     };
     init?.signal?.addEventListener("abort", handleAbort, { once: true });
 
+    if (eventName === 'canvas:load' || eventName === 'canvas:save') {
+      performance.mark('workspace:' + eventName + ':queued');
+    }
     socket.timeout(init?.timeoutMs ?? CANVAS_SOCKET_REQUEST_TIMEOUT_MS).emit(
       eventName,
       payload,
@@ -174,11 +189,82 @@ export const emitCanvasSocket = <T,>(
           ));
           return;
         }
+        if (eventName === 'canvas:load' || eventName === 'canvas:save') {
+          performance.mark('workspace:' + eventName + ':ack');
+        }
         resolve(response.data as T);
       },
     );
-  })
-);
+  });
+
+// A stalled long poll can block all ACKs on that session. Only a slow
+// selection may open one independent read connection. Never replay writes.
+export async function loadCanvasSelection<T>(
+  socketUrl: string, payload: Record<string, unknown>, signal: AbortSignal,
+) {
+  if (signal.aborted) throw new DOMException('Canvas load aborted', 'AbortError');
+  if (isDeviceOnly() || isDeviceModeTransitioning()
+      || String(payload.canvasId).startsWith('device-')) {
+    return emitCanvasSocket<T>(socketUrl, 'canvas:load', payload, { signal, timeoutMs: CANVAS_SOCKET_LOAD_TIMEOUT_MS });
+  }
+  const socket = getCanvasSocket(socketUrl);
+  const owner = deviceOwner();
+  const authorization = authHeaders().Authorization;
+  const controller = new AbortController();
+  const backupId = uuidv4();
+  let backup: Socket | undefined;
+  let timer: number | undefined;
+  const cancel = () => controller.abort();
+  signal.addEventListener('abort', cancel, { once: true });
+  window.addEventListener('flownote-device-mode-changing', cancel, { once: true });
+  const primary = sendWithAck<T>(socket, 'canvas:load', payload, {
+    signal: controller.signal, timeoutMs: CANVAS_SOCKET_LOAD_TIMEOUT_MS,
+  });
+  const current = () => !signal.aborted && !controller.signal.aborted && !isDeviceOnly()
+    && !isDeviceModeTransitioning() && deviceOwner() === owner && authHeaders().Authorization === authorization;
+  const checkStorage = (event: StorageEvent) => {
+    if (!current() || event.key === 'flownote_auth_user' || event.key === null) cancel();
+  };
+  window.addEventListener('storage', checkStorage);
+  // A failed secondary handshake must not discard a healthy primary load.
+  const recovery = new Promise<T>((resolve, reject) => {
+    timer = window.setTimeout(() => {
+      if (!current()) { cancel(); return; }
+      try {
+        performance.mark('workspace:canvas:load:recovery');
+        backup = openCanvasSocket(socketUrl, true);
+        backup.once('connect_error', reject);
+        sendWithAck<T>(backup, 'canvas:load', { ...payload, requestId: backupId }, {
+          signal: controller.signal, timeoutMs: CANVAS_SOCKET_LOAD_TIMEOUT_MS,
+        }).then(resolve, reject);
+      } catch (error) {
+        reject(error);
+      }
+    }, 5000);
+  }).catch(error => {
+    if (!current()) throw new DOMException('Aborted', 'AbortError');
+    if (error instanceof CanvasSocketError || !socket.connected) throw error;
+    // A transport error on the isolated session carries no server decision.
+    backup?.disconnect();
+    return primary;
+  });
+  try {
+    const value = await Promise.race([primary, recovery]);
+    if (!current()) throw new DOMException('Canvas scope changed', 'AbortError');
+    return value;
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+    window.removeEventListener('flownote-device-mode-changing', cancel);
+    window.removeEventListener('storage', checkStorage);
+    cancel();
+    if (backup) {
+      if (socket.connected && !signal.aborted && deviceOwner() === owner) socket.emit('canvas:load-cancel', { requestId: payload.requestId });
+      if (backup.connected) backup.emit('canvas:load-cancel', { requestId: backupId });
+      backup.disconnect();
+    }
+  }
+}
 
 export const emitCanvasStream = (socketUrl: string, event: string, payload: Record<string, unknown>) => {
   if (isDeviceOnly() || isDeviceModeTransitioning() || (typeof payload.canvasId === 'string' && payload.canvasId.startsWith('device-'))) return;

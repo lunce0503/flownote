@@ -84,7 +84,7 @@ const fetchNoteBodies = async (summaries: Item[], progress: Progress) => {
   return notes;
 };
 
-export async function fetchCloudWorkspace(progress: Progress = () => {}): Promise<WorkspaceSnapshot> {
+export async function fetchCloudWorkspace(progress: Progress = () => {}, writtenDate?: string): Promise<WorkspaceSnapshot> {
   progress('서버 자료 확인 중');
   const owner = deviceOwner();
   const session = await axios.get<Item>(api('/api/users/me'), { headers: headers() });
@@ -93,17 +93,21 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   progress('노트 목록과 폴더, 플래너 저장 중');
   // Each collection can load details when its own index arrives. Start the
   // slower planner reads first, without changing the order of any writes.
-  const [tasks, schedules, notes, noteFolders, canvasFolders, workspaceFolders] = await readSyncBatch([
+  const [diaries, tasks, schedules, notes, canvas, noteFolders, canvasFolders, workspaceFolders] = await readSyncBatch([
+    fetchDiaries(writtenDate),
     axios.get(api('/api/tasks'), { headers: headers() }),
     axios.get(api('/api/schedule-items'), { headers: headers() }),
     fetchNoteSummaries().then(summaries => fetchNoteBodies(summaries, progress)),
+    fetchCanvasSnapshot(progress),
     axios.get(api('/api/note-folders'), { headers: headers() }),
     axios.get(api('/api/canvas/folders'), { headers: headers() }),
     axios.get(api('/api/canvas/workspace-folders'), { headers: headers() }),
-    fetchDiaries(result),
-    fetchCanvasSnapshot(result, progress),
   ]);
+  if (deviceOwner() !== owner) throw new Error('동기화 중 계정이 변경됐습니다.');
   result.notes = notes;
+  result.diaries = diaries;
+  result.canvases = canvas.canvases;
+  result.canvasContents = canvas.canvasContents;
   result.workspaceFolders = parseSharedFolders(workspaceFolders.data);
   result.noteFolders = asItems(noteFolders.data, ['folders', 'noteFolders']);
   result.canvasFolders = asItems(canvasFolders.data).map(folder => {
@@ -116,16 +120,31 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   return result;
 }
 
-async function fetchDiaries(result: WorkspaceSnapshot) {
-  const diaryDates = await axios.get(api('/api/diary/dates'), { headers: headers() });
-  const dates = Array.isArray(diaryDates.data) ? diaryDates.data.filter((value): value is string => typeof value === 'string') : [];
-  for (const date of dates) {
+async function fetchDiaries(writtenDate?: string) {
+  const diaries: Item[] = [];
+  const readEntry = async (date: string) => {
     const response = await axios.get<Item>(api('/api/diary'), { params: { date }, headers: headers() });
-    if (response.data.id) result.diaries.push(response.data);
+    return response.data;
+  };
+  // Only a completed PUT gives us a known date for this account. Read it
+  // alongside the authoritative index, never in place of that index.
+  const [diaryDates, verified] = await readSyncBatch([
+    axios.get(api('/api/diary/dates'), { headers: headers() }),
+    writtenDate ? readEntry(writtenDate) : undefined,
+  ]);
+  const dates = Array.isArray(diaryDates.data) ? diaryDates.data.filter((value): value is string => typeof value === 'string') : [];
+  if (writtenDate && (!verified?.id || verified.entry_date !== writtenDate || !dates.includes(writtenDate))) {
+    throw new Error('서버에서 업로드한 일기를 확인하지 못했습니다. 기기 자료를 유지합니다.');
   }
+  for (const date of dates) {
+    const entry = date === writtenDate && verified ? verified : await readEntry(date);
+    if (entry.id) diaries.push(entry);
+  }
+  return diaries;
 }
 
-async function fetchCanvasSnapshot(result: WorkspaceSnapshot, progress: Progress) {
+async function fetchCanvasSnapshot(progress: Progress) {
+  const result = createWorkspaceSnapshot();
   const canvases = await axios.get(api('/api/canvas/documents'), { headers: headers() });
   result.canvases = asItems(canvases.data);
   for (let index = 0; index < result.canvases.length; index += 1) {
@@ -151,6 +170,7 @@ async function fetchCanvasSnapshot(result: WorkspaceSnapshot, progress: Progress
       revision: Number.isFinite(revision) ? revision : 0,
     });
   }
+  return result;
 }
 
 const ensureStorageCapacity = async (snapshot: WorkspaceSnapshot) => {
@@ -334,10 +354,16 @@ export async function reconcileDeviceToCloud(progress: Progress = () => {}) {
       const drafts = await readDeviceDraftBackup();
       const pendingDraft = await withDeviceWorkspace(false, state => pendingDeviceDraftMessage(state, drafts));
       if (pendingDraft) throw new Error(pendingDraft);
-      await withDeviceWorkspace(true, state => { state.sync.status = 'syncing'; });
+      await withDeviceWorkspace(true, state => {
+        if (deviceOwner() !== owner) throw new Error('계정이 변경되어 동기화를 중단했습니다.');
+        state.sync.status = 'syncing';
+      });
       progress('서버의 최신 변경 확인 중');
+      performance.mark('workspace:sync:initial');
       const remote = await fetchCloudWorkspace(progress);
+      performance.mark('workspace:sync:plan');
       plan = await withDeviceWorkspace(true, state => {
+        if (deviceOwner() !== owner) throw new Error('계정이 변경되어 동기화를 중단했습니다.');
         const created = buildDeviceSyncPlan(state, remote);
         // A failed attempt may already have reached the server. Re-plan against
         // its latest state, keeping stable ID mappings and earlier recovery copies.
@@ -349,20 +375,30 @@ export async function reconcileDeviceToCloud(progress: Progress = () => {}) {
         state.sync.lastError = undefined;
         return created;
       });
+      let writtenDate: string | undefined;
       for (let index = plan.cursor; index < plan.operations.length; index += 1) {
         if (deviceOwner() !== owner) throw new Error('계정이 변경되어 동기화를 중단했습니다.');
         progress(`변경 업로드 중 · ${index + 1}/${plan.operations.length}`);
-        await applyOperation(plan, plan.operations[index]);
+        performance.mark('workspace:sync:write:' + plan.operations[index].collection);
+        const operation = plan.operations[index];
+        await applyOperation(plan, operation);
+        if (operation.collection === 'diaries' && operation.action === 'upsert') {
+          writtenDate = String(operation.value?.entry_date ?? operation.itemId);
+        }
+        performance.mark('workspace:sync:cursor');
         plan.cursor = index + 1;
         await withDeviceWorkspace(true, state => {
-          if (state.sync.pending?.id !== plan!.id) throw new Error('동기화 계획이 변경되어 중단했습니다.');
+          if (deviceOwner() !== owner || state.sync.pending?.id !== plan!.id) throw new Error('동기화 계획이 변경되어 중단했습니다.');
           state.sync.pending.cursor = plan!.cursor;
         });
       }
       progress('업로드 결과 확인 중');
-      const finalCloud = await fetchCloudWorkspace(progress);
+      performance.mark('workspace:sync:verify');
+      const finalCloud = await fetchCloudWorkspace(progress, writtenDate);
+      performance.mark('workspace:sync:drafts');
       const finalDrafts = await readDeviceDraftBackup();
       await withDeviceWorkspace(true, state => {
+        if (deviceOwner() !== owner || state.sync.pending?.id !== plan.id) throw new Error('계정 또는 동기화 계획이 변경됐습니다.');
         const newerDraft = pendingDeviceDraftMessage(state, finalDrafts);
         if (newerDraft) throw new Error(newerDraft);
         for (const [key, items] of Object.entries(finalCloud)) state[key as keyof WorkspaceSnapshot] = items as never;
@@ -373,12 +409,13 @@ export async function reconcileDeviceToCloud(progress: Progress = () => {}) {
         state.sync.lastError = undefined;
         state.sync.lastSyncedAt = new Date().toISOString();
       });
+      performance.mark('workspace:sync:committed');
       return { conflicts: plan.conflicts.length, workspace: workspaceSnapshot(finalCloud as never) };
     } catch (error) {
       const message = axios.isAxiosError(error) && error.response?.status === 401
         ? '서버 로그인이 만료되었습니다. 기기 자료는 보존했습니다. 기기 모드에서 로그아웃한 뒤 같은 계정으로 다시 로그인하고 동기화를 켜주세요.'
         : error instanceof Error ? error.message : '동기화하지 못했습니다.';
-      await withDeviceWorkspace(true, state => { state.sync.status = 'failed'; state.sync.lastError = message.slice(0, 500); });
+      if (deviceOwner() === owner) await withDeviceWorkspace(true, state => { state.sync.status = 'failed'; state.sync.lastError = message.slice(0, 500); });
       throw new Error(message, { cause: error });
     }
   });

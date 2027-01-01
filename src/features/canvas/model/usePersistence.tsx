@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LineElement, ImageElement, TextBoxElement, CanvasLoadData, CanvasSavePayload } from '@/entities/canvas';
 import { v4 as uuidv4 } from 'uuid';
-import { deviceOwner, isDeviceOnly } from '@/shared/lib/deviceMode';
+import { deviceOwner, isDeviceOnly, isDeviceModeTransitioning } from '@/shared/lib/deviceMode';
 import { canvasDatabaseName } from '@/shared/lib/canvasStorageScope';
 import { createCanvasDocument } from '@/entities/canvas';
 import { canvasDraftConflicts, recoverQueuedCanvasDraft } from './canvasDraftRecovery';
@@ -34,6 +34,7 @@ import {
 } from './canvasPersistenceModel';
 import {
   CANVAS_SOCKET_LOAD_TIMEOUT_MS,
+  loadCanvasSelection,
   getCanvasSocket,
   emitCanvasSocket,
   emitCanvasStream,
@@ -97,7 +98,8 @@ export const usePersistence = (
   const conflictRef = useRef<{canvasId:string|null;baseRevision?:number}|null>(null);
   const recoveringCopyRef = useRef(false);
   const recoveryCopyIdRef = useRef<string|null>(null);
-  const isScopeCurrent = useCallback(() => canvasDatabaseName() === persistenceScopeRef.current,[]);
+  const isScopeCurrent = useCallback(() => canvasDatabaseName() === persistenceScopeRef.current
+    && deviceOwner() === persistenceOwnerRef.current, []);
   const draftBaseRevision = useCallback(() => conflictRef.current ? conflictRef.current.baseRevision : serverRevisionRef.current,[]);
   const saveInFlightRef = useRef(false);
   const saveAgainRequestedRef = useRef(false);
@@ -243,6 +245,7 @@ export const usePersistence = (
     signal?: AbortSignal,
   ) => {
     if (!isScopeCurrent() || signal?.aborted || canvasIdRef.current !== targetCanvasId) return false;
+    performance.mark('workspace:canvas:apply');
     initializedCanvasIdRef.current = targetCanvasId;
     const imagePlaceholders = draft.images.map((image) => ({ ...image, image: new Image() }));
     drawnLinesRef.current = draft.lines;
@@ -287,17 +290,21 @@ export const usePersistence = (
     signal: AbortSignal,
   ): Promise<CanvasLoadData> => {
     if (!CANVAS_SOCKET_URL) throw new Error("캔버스 소켓 URL이 설정되지 않았습니다.");
-    const data = await emitCanvasSocket<CanvasLoadData>(CANVAS_SOCKET_URL, "canvas:load", {
-      authorization: authHeaders().Authorization,
-      canvasId: targetCanvasId,
-      requestId,
-      trigger,
-    }, {
-      signal,
-      timeoutMs: CANVAS_SOCKET_LOAD_TIMEOUT_MS,
-    });
+    const payload = { authorization: authHeaders().Authorization, canvasId: targetCanvasId, requestId, trigger };
+    const data = trigger === 'selection'
+      ? await loadCanvasSelection<CanvasLoadData>(CANVAS_SOCKET_URL, payload, signal)
+      : await emitCanvasSocket<CanvasLoadData>(CANVAS_SOCKET_URL, 'canvas:load', payload, {
+          signal, timeoutMs: CANVAS_SOCKET_LOAD_TIMEOUT_MS,
+        });
+    if (!data || !Array.isArray(data.lines) || !Array.isArray(data.images) || !Array.isArray(data.textBoxes)) {
+      throw new Error('캔버스 응답이 완전하지 않습니다.');
+    }
+    if (data.id && targetCanvasId && data.id !== targetCanvasId) throw new Error('캔버스 자료가 일치하지 않습니다.');
+    if (!isScopeCurrent() || signal.aborted || canvasIdRef.current !== targetCanvasId) {
+      throw new DOMException('Stale canvas selection', 'AbortError');
+    }
     return normalizeCanvasLoadData(data);
-  }, [CANVAS_SOCKET_URL]);
+  }, [CANVAS_SOCKET_URL, isScopeCurrent]);
 
   const hasPendingLocalChanges = useCallback(() => {
     const payload = buildCurrentSavePayload();
@@ -779,7 +786,7 @@ export const usePersistence = (
       if (!CANVAS_SOCKET_URL) {
         console.warn("캔버스 소켓 URL이 설정되지 않아 빈 캔버스를 사용합니다.");
         if (localDraft) {
-          await applyCanvasDraft(localDraft, targetCanvasId, signal);
+          if (!await applyCanvasDraft(localDraft, targetCanvasId, signal)) return;
           if (!isScopeCurrent() || canvasIdRef.current !== targetCanvasId) return;
           setSaveState((current) => ({
             ...current,
@@ -804,7 +811,7 @@ export const usePersistence = (
 
       const data = await fetchCanvasData(targetCanvasId, requestId, trigger, signal);
       if (!isScopeCurrent() || canvasIdRef.current !== targetCanvasId) return;
-      console.log("불러온 데이터:", data);
+
 
       const remoteRevision = typeof data.revision === "number" ? data.revision : 0;
       if (targetCanvasId && !isDeviceOnly()) {
@@ -834,7 +841,7 @@ export const usePersistence = (
       serverRevisionRef.current = remoteRevision;
 
       if (localDraft?.hasPendingChanges) {
-        await applyCanvasDraft(localDraft, targetCanvasId, signal);
+        if (!await applyCanvasDraft(localDraft, targetCanvasId, signal)) return;
         if (!isScopeCurrent() || canvasIdRef.current !== targetCanvasId) return;
         setSaveState((current) => ({
           ...current,
@@ -845,7 +852,7 @@ export const usePersistence = (
         return;
       }
 
-      await applyCanvasDraft(applyServerCanvasStatus(data), targetCanvasId, signal);
+      if (!await applyCanvasDraft(applyServerCanvasStatus(data), targetCanvasId, signal)) return;
       if (!isScopeCurrent() || canvasIdRef.current !== targetCanvasId) return;
       const partialLoad = data.loadStatus === "PARTIAL";
       setSaveState((current) => ({
@@ -862,7 +869,7 @@ export const usePersistence = (
       console.log("캔버스 데이터 로드 및 적용 완료.");
       window.setTimeout(() => drainRemoteChangeQueue(), 0);
     } catch (error) {
-      if (isAbortError(error)) {
+      if (signal.aborted || isAbortError(error)) {
         if (loadCancelRequestedRef.current && canvasIdRef.current === targetCanvasId) {
           setSaveState((current) => ({
             ...current,
@@ -887,7 +894,7 @@ export const usePersistence = (
       const accessDenied = status === 401 || status === 403 || status === 404;
       if (localDraft && !accessDenied) {
         if (localDraft.hasPendingChanges) conflictRef.current={canvasId:targetCanvasId,baseRevision:localDraft.baseRevision};
-        await applyCanvasDraft(localDraft, targetCanvasId, signal);
+        if (!await applyCanvasDraft(localDraft, targetCanvasId, signal)) return;
         if (!isScopeCurrent() || canvasIdRef.current !== targetCanvasId) return;
         setSaveState((current) => ({
           ...current,
@@ -920,10 +927,10 @@ export const usePersistence = (
     }
     const requestId = activeLoadRequestIdRef.current;
     loadAbortControllerRef.current?.abort();
-    if (CANVAS_SOCKET_URL && requestId && !isDeviceOnly()) {
+    if (CANVAS_SOCKET_URL && requestId && isScopeCurrent() && !isDeviceOnly() && !isDeviceModeTransitioning()) {
       getCanvasSocket(CANVAS_SOCKET_URL).emit("canvas:load-cancel", { requestId });
     }
-  }, [CANVAS_SOCKET_URL]);
+  }, [CANVAS_SOCKET_URL, isScopeCurrent]);
 
   const cancelCanvasLoad = useCallback(() => {
     cancelActiveLoadRequest(true);
@@ -981,7 +988,7 @@ export const usePersistence = (
   }, [handleLoad]);
 
   useEffect(() => {
-    if (!CANVAS_SOCKET_URL || !canvasId || isDeviceOnly()) return undefined;
+    if (!CANVAS_SOCKET_URL || !canvasId || isDeviceOnly() || isDeviceModeTransitioning()) return undefined;
 
     let isActive = true;
     const socket = getCanvasSocket(CANVAS_SOCKET_URL);
@@ -1224,6 +1231,7 @@ export const usePersistence = (
     retryPendingSaves: () => handleSave("manual"),
     cancelPendingSaves,
     saveState,
+    isCanvasReady: saveState.status !== "loading" && initializedCanvasIdRef.current === (canvasId ?? null),
     streamLineStart,
     streamLinePoints,
     streamLineEnd,

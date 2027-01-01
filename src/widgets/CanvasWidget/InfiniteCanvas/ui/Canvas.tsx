@@ -167,6 +167,7 @@ const Canvas = () => {
         retryPendingSaves,
         cancelPendingSaves,
         saveState,
+        isCanvasReady,
         streamLineStart,
         streamLinePoints,
         streamLineEnd,
@@ -979,7 +980,7 @@ const Canvas = () => {
                     data-viewport-x={offset.x}
                     data-viewport-y={offset.y}
                     data-viewport-scale={scale}
-                    data-ready={saveState.status !== "loading"}
+                    data-ready={isCanvasReady}
                     ref={canvasRef}
                     width={viewport.width}
                     height={viewport.height}
@@ -990,10 +991,10 @@ const Canvas = () => {
                         userSelect: "none",
                         WebkitUserSelect: "none",
                         WebkitTouchCallout: "none",
-                        pointerEvents: saveState.status === "loading" ? "none" : "auto",
+                        pointerEvents: isCanvasReady ? "auto" : "none",
                         cursor: isMiddleDragging ? "grabbing" : isDrawing ? "crosshair" : tool === "eraser" ? "cell" : tool === "lasso" ? "copy" : tool === "handle" ? "move" : "default",
                     }}
-                    aria-disabled={saveState.status === "loading"}
+                    aria-disabled={!isCanvasReady}
                     onWheel={handleWheel}
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
