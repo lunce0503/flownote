@@ -91,19 +91,21 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   if (!owner || session.data.id !== owner || deviceOwner() !== owner) throw new Error('서버 로그인 계정이 기기 자료 계정과 다릅니다. 같은 계정으로 다시 로그인해주세요.');
   const result = createWorkspaceSnapshot();
   progress('노트 목록과 폴더, 플래너 저장 중');
-  const [summaries, noteFolders, canvases, canvasFolders, tasks, schedules, diaryDates, workspaceFolders] = await readSyncBatch([
-    fetchNoteSummaries(),
-    axios.get(api('/api/note-folders'), { headers: headers() }),
-    axios.get(api('/api/canvas/documents'), { headers: headers() }),
-    axios.get(api('/api/canvas/folders'), { headers: headers() }),
+  // Each collection can load details when its own index arrives. Start the
+  // slower planner reads first, without changing the order of any writes.
+  const [tasks, schedules, notes, noteFolders, canvasFolders, workspaceFolders] = await readSyncBatch([
     axios.get(api('/api/tasks'), { headers: headers() }),
     axios.get(api('/api/schedule-items'), { headers: headers() }),
-    axios.get(api('/api/diary/dates'), { headers: headers() }),
+    fetchNoteSummaries().then(summaries => fetchNoteBodies(summaries, progress)),
+    axios.get(api('/api/note-folders'), { headers: headers() }),
+    axios.get(api('/api/canvas/folders'), { headers: headers() }),
     axios.get(api('/api/canvas/workspace-folders'), { headers: headers() }),
+    fetchDiaries(result),
+    fetchCanvasSnapshot(result, progress),
   ]);
+  result.notes = notes;
   result.workspaceFolders = parseSharedFolders(workspaceFolders.data);
   result.noteFolders = asItems(noteFolders.data, ['folders', 'noteFolders']);
-  result.canvases = asItems(canvases.data);
   result.canvasFolders = asItems(canvasFolders.data).map(folder => {
     const normalized: Item = { ...folder, canvas_ids: folder.canvas_ids ?? (folder as Record<string, unknown>).canvasIds ?? [] };
     delete normalized.canvasIds;
@@ -111,26 +113,21 @@ export async function fetchCloudWorkspace(progress: Progress = () => {}): Promis
   });
   result.tasks = asItems(tasks.data, ['tasks']);
   result.schedules = asItems(schedules.data, ['scheduleItems', 'schedule_items']);
-
-  const dates = Array.isArray(diaryDates.data) ? diaryDates.data.filter((value): value is string => typeof value === 'string') : [];
-  // Independent reads only. Uploads still follow the plan cursor in order.
-  const [notes] = await readSyncBatch([
-    fetchNoteBodies(summaries, progress),
-    fetchDiaries(dates, result),
-    fetchCanvasContents(result, progress),
-  ]);
-  result.notes = notes;
   return result;
 }
 
-async function fetchDiaries(dates: string[], result: WorkspaceSnapshot) {
+async function fetchDiaries(result: WorkspaceSnapshot) {
+  const diaryDates = await axios.get(api('/api/diary/dates'), { headers: headers() });
+  const dates = Array.isArray(diaryDates.data) ? diaryDates.data.filter((value): value is string => typeof value === 'string') : [];
   for (const date of dates) {
     const response = await axios.get<Item>(api('/api/diary'), { params: { date }, headers: headers() });
     if (response.data.id) result.diaries.push(response.data);
   }
 }
 
-async function fetchCanvasContents(result: WorkspaceSnapshot, progress: Progress) {
+async function fetchCanvasSnapshot(result: WorkspaceSnapshot, progress: Progress) {
+  const canvases = await axios.get(api('/api/canvas/documents'), { headers: headers() });
+  result.canvases = asItems(canvases.data);
   for (let index = 0; index < result.canvases.length; index += 1) {
     const canvas = result.canvases[index];
     progress(`캔버스와 이미지 저장 중 · ${index + 1}/${result.canvases.length}`);
