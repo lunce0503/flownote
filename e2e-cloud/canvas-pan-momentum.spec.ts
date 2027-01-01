@@ -294,7 +294,11 @@ test('dot grid follows pan and zoom and remembers when hidden', async ({ page })
 test('long canvas text remains editable near the viewport edge', async ({ page }) => {
   const surface = page.getByTestId('canvas-input-surface');
   const bounds = (await surface.boundingBox())!;
-  const point = { x: bounds.x + bounds.width - 40, y: bounds.y + bounds.height - 40 };
+  // Exercise the lower-right edge directly above the floating Codex control.
+  const dock = (await page.getByRole('button', { name: 'Codex', exact: true }).boundingBox())!;
+  const point = { x: bounds.x + bounds.width - 40, y: dock.y - 12 };
+  expect(point.y).toBeGreaterThan(bounds.y + bounds.height - 80);
+  expect(await surface.evaluate((canvas, { x, y }) => document.elementFromPoint(x, y) === canvas, point)).toBe(true);
   await page.keyboard.press('t');
   await page.mouse.click(point.x, point.y);
 

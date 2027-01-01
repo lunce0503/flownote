@@ -6,10 +6,11 @@ import Header from '@/widgets/Header';
 import { useFullscreen } from '@/shared/lib/useFullscreen';
 import { getRouteDocumentTitle, useDocumentTitle } from '@/shared/lib/useDocumentTitle';
 import { AuthProvider, ProtectedRoute, useAuth } from '@/features/auth';
-import { useWorkspaceTabs, WorkspaceTabsProvider, WorkspaceTabBar } from '@/features/workspace';
+import { useWorkspaceTabs, WorkspaceTabsProvider } from '@/features/workspace';
 import { ThemeProvider } from '@/features/theme';
 import { isInstalledApp } from '@/shared/lib/androidApp';
 import AndroidNavigation from './AndroidNavigation';
+import WorkspaceFrame from './WorkspaceFrame';
 import { DEVICE_MODE_PREFIX, deviceOwner, isDeviceOnly } from '@/shared/lib/deviceMode';
 import {
   capabilityManifest,
@@ -53,6 +54,7 @@ const AppRoutes = () => {
   const shouldShowHeader = !isInstalledApp && !isFullscreen && !["/login", "/signup"].includes(location.pathname);
   const inWorkspace = /^\/(canvas|blog)(\/|$)/.test(location.pathname);
   const canvasEditor = /^\/canvas\/[^/]+$/.test(location.pathname);
+  const { user } = useAuth();
   const activeTab = useWorkspaceTabs()?.tabs.find(tab => tab.path === location.pathname);
   const routes = <Routes>
     {capabilityManifest
@@ -66,13 +68,10 @@ const AppRoutes = () => {
 
   return (
     <>
-      {shouldShowHeader && <Header isCapabilityVisible={isCapabilityVisibleInNavigation} />}
+      {shouldShowHeader && !(inWorkspace && user) && <Header isCapabilityVisible={isCapabilityVisibleInNavigation} />}
       {local && canvasEditor && <Link to="/settings" className="device-mode-editor-badge">기기 전용 · 설정</Link>}
-      {local && !localRoute ? <main className="p-6"><h1 className="text-xl font-bold">서버 연결이 필요한 기능입니다</h1><p className="my-3">기기 전용 모드에서는 이 기능을 사용할 수 없습니다.</p><Link to="/settings" className="underline">동기화 설정으로 이동</Link></main> : inWorkspace ? (
-        <div className="workspace-tabs-layout" data-fullscreen={isFullscreen}>
-          {!/^\/(canvas|blog)\/*$/i.test(location.pathname) && <WorkspaceTabBar />}
-          <div id="workspace-tab-panel" role={activeTab ? 'tabpanel' : undefined} aria-labelledby={activeTab ? `workspace-tab-${activeTab.path}` : undefined}>{routes}</div>
-        </div>
+      {local && !localRoute ? <main className="p-6"><h1 className="text-xl font-bold">서버 연결이 필요한 기능입니다</h1><p className="my-3">기기 전용 모드에서는 이 기능을 사용할 수 없습니다.</p><Link to="/settings" className="underline">동기화 설정으로 이동</Link></main> : inWorkspace && user ? (
+        <WorkspaceFrame activeTab={activeTab} fullscreen={isFullscreen} owner={user.id}>{routes}</WorkspaceFrame>
       ) : routes}
       {isInstalledApp && <AndroidNavigation key={location.pathname} />}
     </>

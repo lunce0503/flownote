@@ -1,5 +1,5 @@
 import { BookOpen, FileCode2, FileText, Palette, Plus, Terminal, X } from 'lucide-react';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useWorkspaceTabs, WORKSPACE_TERMINAL_PATH, type WorkspaceCreationKind } from '../model/tabs';
 import WorkspaceActionMenu from './WorkspaceActionMenu';
@@ -12,7 +12,7 @@ const creationTypes = [
   { kind: 'code', label: '새 코드 파일', Icon: FileCode2 },
 ] as const;
 
-const WorkspaceTabBar = memo(function WorkspaceTabBar() {
+const WorkspaceTabBar = memo(function WorkspaceTabBar({ trailing }: { trailing?: ReactNode }) {
   const workspace = useWorkspaceTabs();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -57,7 +57,7 @@ const WorkspaceTabBar = memo(function WorkspaceTabBar() {
       {tabs.map(tab => {
         const Icon = icons[tab.kind];
         const selected = tab.path === pathname;
-        return <div key={tab.path} role="presentation" className="workspace-tab" data-active={selected}>
+        return <div key={tab.path} role="presentation" className="workspace-tab" data-active={selected} data-kind={tab.kind}>
           <button ref={selected ? activeButton : undefined} type="button" id={`workspace-tab-${tab.path}`} role="tab"
             aria-controls={selected ? 'workspace-tab-panel' : undefined} aria-selected={selected} tabIndex={selected || (!active && tab === tabs[0]) ? 0 : -1}
             onClick={() => select(tab.path)} onAuxClick={event => { if (event.button === 1) close(tab.path); }} title={tab.title}>
@@ -73,6 +73,7 @@ const WorkspaceTabBar = memo(function WorkspaceTabBar() {
         { label: '책장에서 PDF 열기', icon: <BookOpen size={16} aria-hidden="true" />, run: () => select('/library') },
         { label: '원격 터미널', icon: <Terminal size={16} aria-hidden="true" />, run: () => select(WORKSPACE_TERMINAL_PATH) },
       ]} />
+    {trailing && <div className="workspace-tab-trailing">{trailing}</div>}
   </div>;
 });
 

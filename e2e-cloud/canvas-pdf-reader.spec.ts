@@ -112,6 +112,11 @@ test('turns PDF pages beside an editable canvas, preserves notes, and releases t
   await expect(next).toBeFocused();
   await reader.getByRole('button', { name: 'PDF 이전 페이지' }).click();
   await expect(pageImage).toHaveAttribute('data-page-number', '2');
+  await next.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(pageImage).toHaveAttribute('data-page-number', '1');
+  await page.keyboard.press('ArrowRight');
+  await expect(pageImage).toHaveAttribute('data-page-number', '2');
   // Reader keystrokes must not switch the canvas from pen to text mode.
   await page.keyboard.press('t');
   const afterReading = await readCanvas();
@@ -122,7 +127,7 @@ test('turns PDF pages beside an editable canvas, preserves notes, and releases t
   const [canvasBox, readerBox] = await Promise.all([surface.boundingBox(), reader.boundingBox()]);
   expect(canvasBox).not.toBeNull();
   expect(readerBox).not.toBeNull();
-  expect(canvasBox!.x + canvasBox!.width).toBeLessThanOrEqual(readerBox!.x + 1);
+  expect(readerBox!.x + readerBox!.width).toBeLessThanOrEqual(canvasBox!.x + 1);
   await page.mouse.move(canvasBox!.x + 180, canvasBox!.y + 180);
   await page.mouse.down();
   await page.mouse.move(canvasBox!.x + 250, canvasBox!.y + 220, { steps: 8 });
@@ -131,7 +136,13 @@ test('turns PDF pages beside an editable canvas, preserves notes, and releases t
   await reader.getByRole('button', { name: 'PDF 책 읽기 닫기' }).click();
   await expect(reader).toHaveCount(0);
   await expect(library).toBeVisible();
-  await expect(page.getByRole('button', { name: 'PDF 책 읽기', exact: true })).toBeFocused();
+  const trigger = page.getByRole('button', { name: 'PDF 책 읽기', exact: true });
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(fileInput).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(reader).toHaveCount(0);
+  await expect(trigger).toBeFocused();
   await page.reload();
   await expect(surface).toHaveAttribute('data-ready', 'true');
   await expect(reader).toHaveCount(0);
@@ -183,7 +194,7 @@ test('mobile reader keeps the canvas visible and recovers from invalid and repla
   expect(navigation!.y + navigation!.height).toBeLessThanOrEqual(390);
   const [landscapeCanvas, landscapeReader] = await Promise.all([surface.boundingBox(), reader.boundingBox()]);
   expect(landscapeCanvas!.height).toBeGreaterThan(200);
-  expect(landscapeCanvas!.x + landscapeCanvas!.width).toBeLessThanOrEqual(landscapeReader!.x + 1);
+  expect(landscapeReader!.x + landscapeReader!.width).toBeLessThanOrEqual(landscapeCanvas!.x + 1);
   await expect(image).toBeInViewport();
   const scrollBox = (await scroller.boundingBox())!;
   if (browserName === 'chromium') {

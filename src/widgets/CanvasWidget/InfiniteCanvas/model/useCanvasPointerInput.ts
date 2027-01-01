@@ -5,7 +5,6 @@ import type {
     LineElement,
     Point,
     TextBoxElement,
-    ToolType,
 } from "@/entities/canvas";
 import type {
     Bounds,
@@ -13,6 +12,7 @@ import type {
     LassoSelection,
     MovingCanvasObject,
 } from "@/features/canvas";
+import type { WorkspaceDrawingTool } from "@/features/canvas";
 import { buildLassoSelection, isPointInsideBounds, MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from "@/features/canvas";
 import { createCanvasPanMomentum } from "./canvasPanMomentum";
 
@@ -37,7 +37,7 @@ const resolvePanAxis = (origin: Point, current: Point): PanAxis | null => {
 
 type UseCanvasPointerInputOptions = {
     canvasId: string | null;
-    tool: ToolType;
+    tool: WorkspaceDrawingTool;
     pencilOnlyMode: boolean;
     penColor: string;
     offsetRef: RefObject<Point>;
@@ -209,10 +209,18 @@ export const useCanvasPointerInput = ({
         setIsDrawing(active);
     };
 
+    const drawsInk = tool === "pen" || tool === "highlighter" || tool === "rectangle";
+    const updateRectangle = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        const start = currentLineRef.current[0];
+        if (!start) return;
+        const end = getCanvasCoords(event);
+        currentLineRef.current = [start, { x: end.x, y: start.y }, end, { x: start.x, y: end.y }, start];
+    };
+
     const blocksTouchDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => (
         pencilOnlyMode
         && event.pointerType === "touch"
-        && (tool === "pen" || tool === "eraser" || tool === "lasso")
+        && (drawsInk || tool === "eraser" || tool === "lasso")
     );
 
     const resetActiveAction = () => {
@@ -349,14 +357,14 @@ export const useCanvasPointerInput = ({
                 images: eraserTargets.images,
                 textBoxes: eraserTargets.textBoxes,
             });
-        } else if (tool === "pen") {
+        } else if (drawsInk) {
             if (editingTextBoxId) commitTextBoxEdit();
             setLassoSelection(null);
             recordHistory();
             const lineId = createLineId();
             currentLineRef.current = [];
             appendPointerToCurrentLine(event);
-            beginLocalLine({
+            if (tool !== "rectangle") beginLocalLine({
                 id: lineId,
                 points: currentLineRef.current.map((point) => ({ ...point })),
                 color: penColor,
@@ -473,10 +481,11 @@ export const useCanvasPointerInput = ({
                 images: eraserTargets.images,
                 textBoxes: eraserTargets.textBoxes,
             });
-        } else if ((tool === "pen" || tool === "lasso") && isDrawingRef.current) {
+        } else if ((drawsInk || tool === "lasso") && isDrawingRef.current) {
             const previousPointCount = currentLineRef.current.length;
-            appendPointerToCurrentLine(event);
-            if (tool === "pen") {
+            if (tool === "rectangle") updateRectangle(event);
+            else appendPointerToCurrentLine(event);
+            if (tool === "pen" || tool === "highlighter") {
                 streamLocalPoints(currentLineRef.current, previousPointCount, streamLinePoints);
             }
             redrawActiveStroke();
@@ -534,17 +543,19 @@ export const useCanvasPointerInput = ({
         if (isLassoDragging) {
             setIsLassoDragging(false);
             lassoDragStartRef.current = null;
-        } else if ((tool === "pen" || tool === "lasso") && isDrawingRef.current) {
+        } else if ((drawsInk || tool === "lasso") && isDrawingRef.current) {
             isDrawingRef.current = false;
             const previousPointCount = currentLineRef.current.length;
-            appendPointerToCurrentLine(event);
-            if (tool === "pen") {
+            if (tool === "rectangle") updateRectangle(event);
+            else appendPointerToCurrentLine(event);
+            if (tool === "pen" || tool === "highlighter") {
                 streamLocalPoints(currentLineRef.current, previousPointCount, streamLinePoints);
             }
             const finishedPoints = finishCurrentLine();
             if (tool === "lasso") {
                 setLassoSelection(buildLassoSelection(finishedPoints, drawnLines, images, textBoxes));
-            } else if (finishedPoints.length > 0) {
+            } else if (finishedPoints.length > 0 && (tool !== "rectangle"
+                || (event.type === "pointerup" && finishedPoints[0].x !== finishedPoints[2]?.x && finishedPoints[0].y !== finishedPoints[2]?.y))) {
                 const line = finishLocalLine({
                     id: createLineId(),
                     points: finishedPoints,

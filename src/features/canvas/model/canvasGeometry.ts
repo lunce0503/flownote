@@ -42,11 +42,16 @@ export const containsBounds = (container: Bounds, target: Bounds) => (
     && container.maxY >= target.maxY
 );
 
+export const isRectangleOutline = (points: Point[]) => points.length === 5
+  && points[0].x === points[4].x && points[0].y === points[4].y
+  && points[0].y === points[1].y && points[1].x === points[2].x
+  && points[2].y === points[3].y && points[3].x === points[0].x;
+
 export const interpolateLinePointsForRendering = (
     points: Point[],
     maxPointCount = CANVAS_RENDER_MAX_INTERPOLATED_POINTS,
 ): Point[] => {
-    if (points.length <= 2) return points;
+    if (points.length <= 2 || isRectangleOutline(points)) return points;
 
     const sourceLimit = Math.max(2, Math.floor(maxPointCount / 2));
     const sourcePoints = points.length <= sourceLimit

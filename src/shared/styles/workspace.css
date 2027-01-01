@@ -1,28 +1,30 @@
 /* Shared canvas/note chrome. Document artwork keeps its own colours. */
 .workspace-surface {
   --workspace-paper: #ffffff;
-  --workspace-sidebar: #f5f1e8;
-  --workspace-subtle: #faf8f3;
-  --workspace-selected: #e9e0ce;
-  --workspace-border: #ded8cb;
-  --workspace-ink: #211f1b;
-  --workspace-muted: #716b60;
-  --workspace-strong: #211f1b;
+  --workspace-sidebar: #f5f6f5;
+  --workspace-subtle: #eef1ef;
+  --workspace-selected: #dceee6;
+  --workspace-border: #dce3df;
+  --workspace-ink: #282f31;
+  --workspace-muted: #52605a;
+  --workspace-accent: #087e5b;
+  --workspace-strong: #087e5b;
   --workspace-on-strong: #ffffff;
   color: var(--workspace-ink);
   background: var(--workspace-paper);
   color-scheme: light;
 }
 .theme-dark .workspace-surface {
-  --workspace-paper: #1d1c19;
-  --workspace-sidebar: #25231f;
-  --workspace-subtle: #302d27;
-  --workspace-selected: #423c30;
-  --workspace-border: #4a4439;
-  --workspace-ink: #f5f1e8;
-  --workspace-muted: #bbb3a3;
-  --workspace-strong: #e9e0ce;
-  --workspace-on-strong: #211f1b;
+  --workspace-paper: #191b1b;
+  --workspace-sidebar: #141616;
+  --workspace-subtle: #222625;
+  --workspace-selected: #283b34;
+  --workspace-border: #353c39;
+  --workspace-ink: #ebece9;
+  --workspace-muted: #aab4af;
+  --workspace-accent: #72d6aa;
+  --workspace-strong: #72d6aa;
+  --workspace-on-strong: #141616;
   color-scheme: dark;
 }
 .workspace-surface button:disabled { opacity: .5; cursor: default; }

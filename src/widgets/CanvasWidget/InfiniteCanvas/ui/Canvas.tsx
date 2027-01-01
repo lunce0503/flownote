@@ -1,7 +1,10 @@
 import '@/shared/styles/workspace.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Crosshair, Loader2, X, ZoomIn } from "lucide-react";
+import { ChevronUp, Grid2X2, Loader2, Minus, Plus, Scan, Sparkles, X } from "lucide-react";
+import { useTheme } from "@/features/theme";
+import type { WorkspaceDrawingTool } from "@/features/canvas";
+import Konva from "konva";
 import { v4 as uuidv4 } from "uuid";
 import { useCanvasState } from "@/features/canvas";
 import { APPLE_PENCIL_DOUBLE_TAP_EVENT, nextApplePencilTool } from "@/features/canvas";
@@ -22,6 +25,9 @@ import {
     DEFAULT_STROKE_WIDTH,
     DEFAULT_TEXT_BOX_HEIGHT,
     DEFAULT_TEXT_BOX_WIDTH,
+    MAX_CANVAS_SCALE,
+    MIN_CANVAS_SCALE,
+    getLineBounds,
 } from "@/features/canvas";
 import { useStoredCanvasViewport } from "@/features/canvas";
 import { isCanvasInteractiveTarget } from "@/features/canvas";
@@ -36,6 +42,7 @@ import { isPdfFile, renderPdfPagesToImageFiles } from "@/features/canvas";
 import type { CanvasDocumentSummary, Point, TextBoxElement } from "@/entities/canvas";
 import { getCanvasDocuments, updateCanvasDocument } from "@/entities/canvas";
 import { useLocalStorageBoolean } from "@/shared/lib/useLocalStorageBoolean";
+import { deviceOwner, isDeviceModeTransitioning } from "@/shared/lib/deviceMode";
 import { useDocumentTitle } from "@/shared/lib/useDocumentTitle";
 import { useWorkspaceTabTitle } from '@/features/workspace';
 import { subscribeSyncEvents } from "@/shared/lib/sync";
@@ -86,28 +93,7 @@ const Canvas = () => {
     const canvasViewportRef = useRef<HTMLDivElement | null>(null);
     const konvaRendererRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    useEffect(() => {
-        const root = canvasRootRef.current;
-        if (!root) return;
-        const resize = () => {
-            // Use the actual header edge, including its border and large-font mode.
-            const bottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
-            root.style.height = `${Math.max(1, Math.floor(bottom - root.getBoundingClientRect().top))}px`;
-        };
-        resize();
-        const observer = new ResizeObserver(resize);
-        const header = document.querySelector("header");
-        if (header) observer.observe(header);
-        window.addEventListener("resize", resize);
-        document.addEventListener("fullscreenchange", resize);
-        window.visualViewport?.addEventListener("resize", resize);
-        return () => {
-            observer.disconnect();
-            window.removeEventListener("resize", resize);
-            document.removeEventListener("fullscreenchange", resize);
-            window.visualViewport?.removeEventListener("resize", resize);
-        };
-    }, []);
+    const { theme } = useTheme();
     const [viewport, setViewport] = useState(() => ({
         width: window.innerWidth,
         height: Math.max(window.innerHeight - 56, 320),
@@ -118,7 +104,7 @@ const Canvas = () => {
     const navigate = useNavigate();
     const selectedCanvasId = routeCanvasId ?? null;
 
-    const { offset, setOffset, scale, setScale, tool, setTool, getCanvasCoords } = useCanvasState(canvasRef);
+    const { offset, setOffset, scale, setScale, tool, setTool, getCanvasCoords } = useCanvasState<WorkspaceDrawingTool>(canvasRef);
     const previousPencilToolRef = useRef<typeof tool>('pen');
 
     useEffect(() => {
@@ -153,7 +139,7 @@ const Canvas = () => {
         eraseElementAtPointer,
         moveElement,
     } = useElementManipulation(getCanvasCoords);
-    const { canUndo, clearHistory, recordHistory, undo } = useCanvasHistory({
+    const { canUndo, canRedo, clearHistory, recordHistory, redo, undo } = useCanvasHistory({
         lines: drawnLines,
         images,
         textBoxes,
@@ -199,6 +185,7 @@ const Canvas = () => {
     const [lassoSelection, setLassoSelection] = useState<LassoSelection | null>(null);
     const [pencilOnlyMode, setPencilOnlyMode] = useLocalStorageBoolean(CANVAS_PENCIL_ONLY_MODE_STORAGE_KEY, true);
     const [penColor, setPenColor] = useState(() => localStorage.getItem(CANVAS_PEN_COLOR_STORAGE_KEY) || DEFAULT_PEN_COLOR);
+    const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE_WIDTH);
     const [editingTextBoxId, setEditingTextBoxId] = useState<string | null>(null);
     const [editingTextValue, setEditingTextValue] = useState("");
     const [fileDropTarget, setFileDropTarget] = useState<string | null | undefined>(undefined);
@@ -208,6 +195,8 @@ const Canvas = () => {
     const [isCanvasSettingsVisible, setIsCanvasSettingsVisible] = useState(false);
     const [isPlannerSuggestionsVisible, setIsPlannerSuggestionsVisible] = useState(false);
     const [isPdfReaderVisible, setIsPdfReaderVisible] = useState(false);
+    const pdfTriggerRef = useRef<HTMLButtonElement>(null);
+    const codexDialogRef = useRef<HTMLDialogElement>(null);
     const [assetImportState, setAssetImportState] = useState<AssetImportState>({
         status: "idle",
         message: "이미지 또는 PDF 추가",
@@ -216,10 +205,11 @@ const Canvas = () => {
     const [canEraseImages, setCanEraseImages] = useLocalStorageBoolean(CANVAS_ERASER_IMAGES_STORAGE_KEY, true);
     const [canEraseTextBoxes, setCanEraseTextBoxes] = useLocalStorageBoolean(CANVAS_ERASER_TEXT_BOXES_STORAGE_KEY, true);
 
-    const currentLineStyle = useMemo(() => ({
-        color: penColor,
-        strokeWidth: DEFAULT_STROKE_WIDTH,
-    }), [penColor]);
+    const currentLineStyle = useMemo(() => {
+        if (tool !== "highlighter") return { color: penColor, strokeWidth };
+        const { r, g, b } = Konva.Util.getRGB(penColor === DEFAULT_PEN_COLOR ? "#c99008" : penColor);
+        return { color: `rgba(${r},${g},${b},0.42)`, strokeWidth: Math.max(12, strokeWidth * 3) };
+    }, [penColor, strokeWidth, tool]);
     const eraserTargets = useMemo(() => ({
         lines: canEraseLines,
         images: canEraseImages,
@@ -229,7 +219,7 @@ const Canvas = () => {
         () => [...drawnLines, ...remoteStreamingLines],
         [drawnLines, remoteStreamingLines],
     );
-    const { redrawWith, redrawActiveStroke } = useCanvasRendering(konvaRendererRef, offset, scale, currentLineRef, currentLineStyle, viewport);
+    const { redrawWith, redrawActiveStroke } = useCanvasRendering(konvaRendererRef, offset, scale, currentLineRef, currentLineStyle, viewport, theme === "dark");
     const { offsetRef, scaleRef } = useStoredCanvasViewport({
         selectedCanvasId,
         offset,
@@ -261,7 +251,7 @@ const Canvas = () => {
             ? textBoxes.filter((textBox) => textBox.id !== editingTextBoxId)
             : textBoxes;
         redrawWith(renderLines, images, visibleTextBoxes);
-    }, [editingTextBoxId, images, redrawWith, renderLines, textBoxes]);
+    }, [editingTextBoxId, images, redrawWith, renderLines, textBoxes, theme]);
 
     useEffect(() => {
         selectedCanvasIdRef.current = selectedCanvasId;
@@ -403,7 +393,20 @@ const Canvas = () => {
 
     const handleRenameCanvas = useCallback(async (title: string) => {
         if (!selectedCanvasId) throw new Error("선택된 캔버스가 없습니다.");
-        const updated = await updateCanvasDocument(selectedCanvasId, title);
+        const owner = deviceOwner();
+        const path = window.location.pathname;
+        const current = () => selectedCanvasIdRef.current === selectedCanvasId
+            && window.location.pathname === path && deviceOwner() === owner && !isDeviceModeTransitioning();
+        if (!owner || !current()) throw new Error("계정과 캔버스를 다시 확인해 주세요.");
+        const updated = await updateCanvasDocument(selectedCanvasId, title).catch(async error => {
+            // A dropped response can follow a successful write. Confirm without replaying the mutation.
+            if (!current()) throw error;
+            const documents = await getCanvasDocuments();
+            const saved = documents.find(document => document.id === selectedCanvasId && document.title === title);
+            if (!saved || !current()) throw error;
+            return saved;
+        });
+        if (!current() || updated.id !== selectedCanvasId) return;
         setCanvasDocuments((current) => current.some((document) => document.id === updated.id)
             ? current.map((document) => document.id === updated.id ? updated : document)
             : [updated, ...current]);
@@ -475,7 +478,7 @@ const Canvas = () => {
     const handlePenColorChange = (color: string) => {
         setPenColor(color);
         localStorage.setItem(CANVAS_PEN_COLOR_STORAGE_KEY, color);
-        setTool("pen");
+        if (tool !== "highlighter" && tool !== "rectangle") setTool("pen");
     };
 
     const togglePenEraserTool = () => {
@@ -656,7 +659,7 @@ const Canvas = () => {
         canvasId: selectedCanvasId,
         tool,
         pencilOnlyMode,
-        penColor,
+        penColor: currentLineStyle.color,
         offsetRef,
         scaleRef,
         setOffset,
@@ -696,16 +699,22 @@ const Canvas = () => {
         streamLinePoints,
         streamLineEnd,
         createLineId: uuidv4,
-        strokeWidth: DEFAULT_STROKE_WIDTH,
+        strokeWidth: currentLineStyle.strokeWidth,
     });
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (isEditableKeyboardTarget(event.target)) return;
+            if (isEditableKeyboardTarget(event.target) || codexDialogRef.current?.open) return;
 
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
                 event.preventDefault();
-                undo();
+                if (event.shiftKey) redo();
+                else undo();
+                return;
+            }
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+                event.preventDefault();
+                redo();
                 return;
             }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
@@ -724,7 +733,7 @@ const Canvas = () => {
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleCopyLassoSelection, lassoSelectionCount, setTool, undo]);
+    }, [handleCopyLassoSelection, lassoSelectionCount, redo, setTool, undo]);
 
     useEffect(() => {
         const handlePaste = (event: ClipboardEvent) => {
@@ -748,6 +757,58 @@ const Canvas = () => {
         return () => window.removeEventListener("paste", handlePaste);
     }, [addImageFile, getDisplayedViewportCenter, handlePasteLassoSelection, lassoClipboard, recordHistory]);
 
+    const updateZoom = (target: number) => {
+        const next = Math.min(MAX_CANVAS_SCALE, Math.max(MIN_CANVAS_SCALE, target));
+        const center = getDisplayedViewportCenter();
+        setScale(next);
+        setOffset({ x: viewport.width / 2 - center.x * next, y: viewport.height / 2 - center.y * next });
+    };
+    const fitCanvas = () => {
+        let left = Infinity;
+        let top = Infinity;
+        let right = -Infinity;
+        let bottom = -Infinity;
+        const include = (minX: number, minY: number, maxX: number, maxY: number) => {
+            left = Math.min(left, minX);
+            top = Math.min(top, minY);
+            right = Math.max(right, maxX);
+            bottom = Math.max(bottom, maxY);
+        };
+        for (const line of drawnLines) {
+            if (line.status === "deleted" || !line.points.length) continue;
+            const bounds = getLineBounds(line);
+            include(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
+        }
+        for (const item of [...images, ...textBoxes]) {
+            if (item.status !== "deleted") include(item.x, item.y, item.x + item.width, item.y + item.height);
+        }
+        if (!Number.isFinite(left)) {
+            setScale(1);
+            setOffset({ x: 0, y: 0 });
+            return;
+        }
+        const fitWidth = Math.max(1, viewport.width - 48);
+        const fitHeight = Math.max(1, viewport.height - 132);
+        const next = Math.max(MIN_CANVAS_SCALE, Math.min(1, fitWidth / Math.max(1, right - left), fitHeight / Math.max(1, bottom - top)));
+        setScale(next);
+        setOffset({ x: viewport.width / 2 - (left + right) / 2 * next, y: viewport.height / 2 - (top + bottom) / 2 * next });
+    };
+    const closePdfReader = useCallback(() => {
+        setIsPdfReaderVisible(false);
+        pdfTriggerRef.current?.focus();
+    }, []);
+
+    useEffect(() => {
+        if (!isPdfReaderVisible && !isCanvasSettingsVisible) return;
+        const escape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || codexDialogRef.current?.open || editingTextBoxId) return;
+            if (isCanvasSettingsVisible) setIsCanvasSettingsVisible(false);
+            else if (isPdfReaderVisible) closePdfReader();
+        };
+        window.addEventListener('keydown', escape);
+        return () => window.removeEventListener('keydown', escape);
+    }, [closePdfReader, editingTextBoxId, isCanvasSettingsVisible, isPdfReaderVisible]);
+
     const handleContextMenu = (event: React.MouseEvent) => event.preventDefault();
     const dotSpacing = 24 * scale;
     const zoomPercent = Math.round(scale * 100);
@@ -757,12 +818,12 @@ const Canvas = () => {
     return (
         <div
             ref={canvasRootRef}
-            className="canvas-touch-root workspace-surface flex w-full flex-col overflow-hidden"
+            className="canvas-touch-root workspace-surface canvas-editor-root"
             onContextMenu={handleContextMenu}
             style={{ userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", touchAction: isPdfReaderVisible ? "auto" : "none" }}
         >
-            <div className="canvas-reading-layout flex min-h-0 flex-1 flex-col lg:flex-row">
-            <div ref={canvasViewportRef} className="relative min-h-0 min-w-0 flex-1 overflow-clip"
+            <div className="canvas-reading-layout">
+            <div ref={canvasViewportRef} className="canvas-artboard relative min-h-0 min-w-0 flex-1 overflow-clip"
                 onDragEnter={handleTextBoxFileDrag}
                 onDragOver={handleTextBoxFileDrag}
                 onDragLeave={event => {
@@ -774,6 +835,7 @@ const Canvas = () => {
                 onDrop={event => { void handleTextBoxFileDrop(event); }}>
                 {/* 툴바는 폴더 패널과 같이 캔버스 위에 떠 있는 오버레이다(문서 흐름에서 제외 → 캔버스 전체 높이 사용). */}
                 <Toolbar
+                    key={selectedCanvasId}
                     canvasTitle={selectedCanvasTitle}
                     onNavigateToWorkspace={() => navigate("/canvas")}
                     onRenameCanvas={handleRenameCanvas}
@@ -791,6 +853,10 @@ const Canvas = () => {
                     saveState={saveState}
                     handleUndo={undo}
                     canUndo={canUndo}
+                    canRedo={canRedo}
+                    handleRedo={redo}
+                    strokeWidth={strokeWidth}
+                    onStrokeWidthChange={setStrokeWidth}
                     lassoSelectionCount={lassoSelectionCount}
                     hasCopiedLassoSelection={Boolean(lassoClipboard)}
                     onCopyLassoSelection={handleCopyLassoSelection}
@@ -806,13 +872,22 @@ const Canvas = () => {
                     isCanvasSettingsVisible={isCanvasSettingsVisible}
                     onToggleCanvasSettingsVisible={() => setIsCanvasSettingsVisible((current) => !current)}
                     onOpenPlannerSuggestions={() => { setIsCanvasSettingsVisible(false); setIsPlannerSuggestionsVisible(true); }}
-                    onOpenPdfReader={() => { setIsCanvasSettingsVisible(false); setIsPlannerSuggestionsVisible(false); setIsPdfReaderVisible(true); }}
+                    isPdfReaderVisible={isPdfReaderVisible}
+                    onTogglePdfReader={trigger => {
+                        pdfTriggerRef.current = trigger;
+                        if (isPdfReaderVisible) closePdfReader();
+                        else {
+                            setIsCanvasSettingsVisible(false);
+                            setIsPlannerSuggestionsVisible(false);
+                            setIsPdfReaderVisible(true);
+                        }
+                    }}
                 />
                 {isPlannerSuggestionsVisible && <CanvasPlannerSuggestions key={selectedCanvasId} canvasTitle={selectedCanvasTitle} textBoxes={textBoxes} onClose={() => setIsPlannerSuggestionsVisible(false)} />}
                 {assetImportState.status !== "idle" && (
                     <div
                         data-canvas-touch-allow="true"
-                        className={`fixed bottom-3 right-3 z-50 max-w-[min(24rem,calc(100vw-1.5rem))] rounded-md px-3 py-2 text-sm font-semibold shadow-lg ring-1 ${assetImportState.status === "failed" ? "bg-red-50 text-red-800 ring-red-200" : "bg-white text-stone-800 ring-stone-200"}`}
+                        className={`absolute bottom-18 right-3 z-50 max-w-[min(24rem,calc(100%-1.5rem))] rounded-md px-3 py-2 text-sm font-semibold shadow-lg ring-1 ${assetImportState.status === "failed" ? "bg-red-50 text-red-800 ring-red-200" : "bg-white text-stone-800 ring-stone-200"}`}
                         role="status"
                         aria-live="polite"
                     >
@@ -825,12 +900,11 @@ const Canvas = () => {
                 {isCanvasSettingsVisible && (
                     <div
                         data-canvas-touch-allow="true"
-                        className="absolute right-4 top-20 z-40 max-h-[calc(100%-6rem)] w-72 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg border border-stone-300 bg-white p-3 text-stone-900 shadow-xl"
+                        className="canvas-settings absolute right-4 top-20 z-40 max-h-[calc(100%-6rem)] w-72 max-w-[calc(100%-2rem)] overflow-y-auto rounded-lg p-3 shadow-xl"
                     >
                         <div className="mb-3 flex items-center justify-between">
                             <div>
-                                <p className="text-[11px] font-bold uppercase text-amber-700">Canvas Settings</p>
-                                <h2 className="text-base font-black">캔버스 설정</h2>
+                                <h2 className="text-base font-semibold">캔버스 설정</h2>
                             </div>
                             <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-stone-100" onClick={() => setIsCanvasSettingsVisible(false)} title="설정 닫기">
                                 <X size={16} />
@@ -838,16 +912,16 @@ const Canvas = () => {
                         </div>
 
                         <div className="grid gap-2 text-sm">
-                            <label className="flex items-center justify-between gap-3 rounded-md border border-stone-200 px-3 py-2">
+                            <label className="flex items-center justify-between gap-3 rounded-md canvas-settings-section px-3 py-2">
                                 <span className="font-semibold">점 격자 표시</span>
                                 <input type="checkbox" checked={showDotGrid} onChange={(event) => setShowDotGrid(event.currentTarget.checked)} />
                             </label>
-                            <label className="flex items-center justify-between gap-3 rounded-md border border-stone-200 px-3 py-2">
+                            <label className="flex items-center justify-between gap-3 rounded-md canvas-settings-section px-3 py-2">
                                 <span className="font-semibold">펜슬 전용 그리기</span>
                                 <input type="checkbox" checked={pencilOnlyMode} onChange={togglePencilOnlyMode} />
                             </label>
-                            <div className="rounded-md border border-stone-200 p-3">
-                                <p className="mb-2 text-xs font-bold text-stone-500">지우개 대상</p>
+                            <div className="rounded-md canvas-settings-section p-3">
+                                <p className="mb-2 text-xs font-semibold">지우개 대상</p>
                                 <div className="grid gap-2">
                                     <label className="flex min-h-9 items-center justify-between gap-3">
                                         <span className="text-sm font-semibold">선</span>
@@ -863,9 +937,9 @@ const Canvas = () => {
                                     </label>
                                 </div>
                             </div>
-                            <div className="rounded-md border border-stone-200 px-3 py-2">
-                                <p className="text-xs font-bold text-stone-500">펜슬 도구 전환</p>
-                                <p className="mt-1 text-xs text-stone-700">브라우저가 펜슬 보조 버튼 이벤트를 노출할 때 펜과 지우개를 전환합니다.</p>
+                            <div className="rounded-md canvas-settings-section px-3 py-2">
+                                <p className="text-xs font-semibold">펜슬 도구 전환</p>
+                                <p className="mt-1 text-xs">브라우저가 펜슬 보조 버튼 이벤트를 노출할 때 펜과 지우개를 전환합니다.</p>
                             </div>
                         </div>
                     </div>
@@ -893,7 +967,7 @@ const Canvas = () => {
                     {richTextBoxes.map(box => <article
                         key={box.id}
                         data-testid="canvas-rich-text-box"
-                        className={`absolute overflow-hidden rounded-md border border-blue-500 bg-white ${box.format === "svg" ? "" : "px-3 py-2"}`}
+                        className={`canvas-rich-card absolute overflow-hidden rounded-md ${box.format === "svg" ? "" : "px-3 py-2"}`}
                         style={{ left: box.x, top: box.y, width: box.width, height: box.height, color: box.color ?? "#17212b" }}
                     >
                         <CanvasRichText format={box.format} source={box.text} />
@@ -909,7 +983,7 @@ const Canvas = () => {
                     ref={canvasRef}
                     width={viewport.width}
                     height={viewport.height}
-                    className="relative z-20 block"
+                    className="absolute inset-0 z-20 block h-full w-full"
                     style={{
                         backgroundColor: "transparent",
                         touchAction: "none",
@@ -939,21 +1013,42 @@ const Canvas = () => {
                 </div>}
 
                 <div
-                  data-testid="canvas-viewport-status"
-                  className="pointer-events-none absolute z-40 inline-flex min-h-10 items-center gap-2 rounded-full bg-white/95 px-3 text-xs font-black text-stone-800 shadow-lg ring-1 ring-stone-200/80 backdrop-blur"
-                  style={{ left: 'max(12px, env(safe-area-inset-left))', bottom: 'max(12px, env(safe-area-inset-bottom))' }}
-                  title="현재 확대율과 화면 중앙 좌표"
-                  aria-label={`확대율 ${zoomPercent}퍼센트, 화면 중앙 좌표 ${Math.round(viewportCenter.x)}, ${Math.round(viewportCenter.y)}`}
+                    data-testid="canvas-viewport-status"
+                    className="canvas-viewport-dock" data-canvas-touch-allow="true"
+                    title="현재 확대율과 화면 중앙 좌표"
+                    aria-label={`확대율 ${zoomPercent}퍼센트, 화면 중앙 좌표 ${Math.round(viewportCenter.x)}, ${Math.round(viewportCenter.y)}`}
                 >
-                  <ZoomIn size={16} aria-hidden="true" />
-                  <span>{zoomPercent}%</span>
-                  <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
-                  <Crosshair size={16} aria-hidden="true" />
-                  <span>{Math.round(viewportCenter.x)}, {Math.round(viewportCenter.y)}</span>
+                    <div className="canvas-tool-surface" role="group" aria-label="캔버스 확대">
+                        <button type="button" className="canvas-icon-button" onClick={() => updateZoom(scale / 1.1)} disabled={scale <= MIN_CANVAS_SCALE} aria-label="축소" title="축소"><Minus size={16} /></button>
+                        <button type="button" className="canvas-icon-button canvas-zoom-percent" onClick={() => updateZoom(1)} aria-label="원래 크기" title="원래 크기">{zoomPercent}%</button>
+                        <button type="button" className="canvas-icon-button" onClick={() => updateZoom(scale * 1.1)} disabled={scale >= MAX_CANVAS_SCALE} aria-label="확대" title="확대"><Plus size={16} /></button>
+                        <span className="canvas-tool-divider" aria-hidden="true" />
+                        <button type="button" className="canvas-icon-button" onClick={fitCanvas} aria-label="화면 맞춤" title="화면 맞춤"><Scan size={16} /></button>
+                    </div>
+                    <div className="canvas-tool-surface">
+                        <button type="button" className="canvas-icon-button" onClick={() => setShowDotGrid(current => !current)} aria-label="점 격자 전환" title="점 격자 전환" aria-pressed={showDotGrid}><Grid2X2 size={16} /></button>
+                    </div>
                 </div>
 
+                <div className="canvas-codex-dock canvas-tool-surface">
+                    <button type="button" className="canvas-icon-button" onClick={() => codexDialogRef.current?.showModal()} aria-label="Codex" aria-haspopup="dialog">
+                        <Sparkles size={16} aria-hidden="true" /><span>Codex</span><ChevronUp size={13} aria-hidden="true" />
+                    </button>
+                </div>
+
+                <dialog ref={codexDialogRef} aria-labelledby="canvas-codex-heading" className="canvas-codex-dialog" data-canvas-touch-allow="true"
+                    onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+                    onPaste={event => event.stopPropagation()}
+                >
+                    <div>
+                        <h2 id="canvas-codex-heading">Codex</h2>
+                        <p>PC 연결 전입니다. PC를 연결하면 Codex를 사용할 수 있습니다.</p>
+                        <button type="button" className="canvas-icon-button" autoFocus onClick={() => codexDialogRef.current?.close()} aria-label="Codex 닫기" title="닫기"><X size={18} /></button>
+                    </div>
+                </dialog>
+
                 {saveState.status !== "loading" && (
-                    <CanvasToolPointer key={`tool-pointer:${selectedCanvasId}`} canvasRef={canvasRef} tool={tool} pencilOnlyMode={pencilOnlyMode} />
+                    <CanvasToolPointer key={`tool-pointer:${selectedCanvasId}`} canvasRef={canvasRef} tool={tool === "highlighter" || tool === "rectangle" ? "pen" : tool} pencilOnlyMode={pencilOnlyMode} />
                 )}
 
                 {editingTextBox && <CanvasTextBoxEditor
@@ -985,7 +1080,7 @@ const Canvas = () => {
 
                 {lassoBounds && (
                     <div
-                        className="pointer-events-none absolute border-2 border-dashed border-blue-500 bg-blue-500/10"
+                        className="pointer-events-none absolute z-20 border-2 border-dashed border-blue-500 bg-blue-500/10"
                         style={{
                             left: offset.x + lassoBounds.minX * scale,
                             top: offset.y + lassoBounds.minY * scale,
@@ -995,11 +1090,7 @@ const Canvas = () => {
                     />
                 )}
             </div>
-            {isPdfReaderVisible && <CanvasPdfReader key={selectedCanvasId} onClose={() => {
-                setIsPdfReaderVisible(false);
-                const buttons = canvasRootRef.current?.querySelectorAll<HTMLButtonElement>('button[aria-label="PDF 책 읽기"], button[aria-label="파일 동작"]');
-                Array.from(buttons ?? []).find((button) => button.getClientRects().length > 0)?.focus();
-            }} />}
+            {isPdfReaderVisible && <CanvasPdfReader key={selectedCanvasId} onClose={closePdfReader} />}
             </div>
         </div>
     );

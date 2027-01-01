@@ -1,7 +1,7 @@
 .note-document-code {
   display: flex;
   flex-direction: column;
-  min-height: 380px;
+  min-height: 0;
   height: 100%;
   max-width: none;
 }
@@ -23,7 +23,7 @@ html[data-installed-app="true"]:has(.note-document-code) {
   color: var(--workspace-ink);
   background: var(--workspace-paper);
 }
-.dark .note-code-editor {
+.theme-dark .note-code-editor {
   --code-keyword: #d5a5ed;
   --code-string: #a4d7a7;
   --code-number: #f0b584;
@@ -75,7 +75,7 @@ html[data-installed-app="true"]:has(.note-document-code) {
 .note-code-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 5px 14px; font-size: 12px; color: var(--workspace-muted); border-top: 1px solid var(--workspace-border); }
 .note-code-help { padding: 3px 14px 7px; color: var(--workspace-muted); font-size: 11px; }
 .note-code-error { padding: 8px 14px; color: var(--workspace-ink); }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 550px) {
   .note-code-toolbar { padding: 5px 7px; max-height: 22dvh; overflow: auto; }
   .note-code-toolbar button,
   .note-code-toolbar select { min-width: 44px; min-height: 44px; }
@@ -87,15 +87,12 @@ html[data-installed-app="true"]:has(.note-document-code) {
 .note-code-options-content { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .note-code-menu-copy { display: none !important; }
 .note-code-surface .cm-scroller { font-size: calc(var(--code-font-size, 14px) * var(--note-code-zoom, 1)); }
-.note-code-workspace-shortcut { display: none !important; }
 .note-interaction-code .note-zoom-content { height: 100%; width: 100%; }
 .note-interaction-code .note-code-editor { flex: 1; height: 100%; min-height: 0; }
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 550px) {
   .note-workspace:has(.note-document-code) { min-height: 0; border-radius: 0; }
-  .note-workspace:has(.note-document-code) > .note-topbar { display: none; }
   .note-workspace:has(.note-document-code) .note-content { overflow: hidden; }
   .note-document-code { position: relative; min-height: 0; }
-  .note-code-workspace-shortcut { display: inline-flex !important; min-width: 36px; }
   .note-interaction-code { position: relative; min-height: 0; }
   .note-interaction-code .note-view-tools { flex-wrap: nowrap; padding: 2px 38px 2px 2px; gap: 0; height: 48px; flex-shrink: 0; }
   .note-interaction-code .note-view-tools button { min-width: 32px; width: 32px; height: 44px; padding: 2px; flex-shrink: 1; }

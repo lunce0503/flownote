@@ -2,10 +2,12 @@ import { useCallback, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { ToolType } from '@/entities/canvas';
 
-export const useCanvasState = (canvasRef: RefObject<HTMLCanvasElement|null>) => {
+export type WorkspaceDrawingTool = ToolType | "highlighter" | "rectangle";
+
+export const useCanvasState = <Tool extends WorkspaceDrawingTool = ToolType>(canvasRef: RefObject<HTMLCanvasElement|null>) => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [scale, setScale] = useState(1);
-  const [tool, setTool] = useState<ToolType>('pen');
+  const [tool, setTool] = useState<Tool>('pen' as Tool);
   const offsetRef = useRef(offset);
   const scaleRef = useRef(scale);
 

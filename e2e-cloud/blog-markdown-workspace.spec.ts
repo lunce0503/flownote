@@ -189,8 +189,30 @@ test('the explorer renders its first metadata page while a later page is delayed
 for (const width of [390, 820, 1440]) test(`workspace navigation and overflow at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 }); await page.goto(`/blog/${ids[0]}`);
   await expect((await markdownSource(page))).toBeVisible();
+  if (width <= 850) {
+    const resources = page.getByRole('button', { name: '자료', exact: true });
+    await resources.click();
+    await expect(page.getByRole('button', { name: '자료 닫기' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(resources).toBeFocused();
+  }
+  if (width === 1440) {
+    const navigation = page.getByRole('button', { name: '작업 공간 탐색', exact: true });
+    await navigation.click();
+    await navigation.click();
+    const resources = page.getByRole('button', { name: '자료', exact: true });
+    await resources.click();
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect(page.locator('#fot-workspace-navigation')).toHaveAttribute('inert', '');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '자료 닫기' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(resources).toBeFocused();
+    await page.setViewportSize({ width, height: 900 });
+  }
   await page.getByRole('button', { name: '작업 공간으로', exact: true }).click();
-  if (width === 390) {
+  if (width <= 850) {
     const toggle = page.getByRole('button', { name: '탐색기 토글' }); await toggle.click();
     await expect(page.getByRole('complementary', { name: '파일 탐색기' })).toBeVisible();
     await page.keyboard.press('Escape'); await expect(toggle).toBeFocused();

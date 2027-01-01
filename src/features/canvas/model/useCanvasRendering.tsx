@@ -35,6 +35,22 @@ type RenderQueue = {
 const LINE_TENSION = 0;
 const pointsToFlatArray = (points: Point[]) => points.flatMap((point) => [point.x, point.y]);
 const interpolatedLineCache = new WeakMap<Point[], number[]>();
+// Only adapt neutral black ink for display. Persisted line and text colours stay unchanged.
+const displayInk = (color: string, darkPaper: boolean) =>
+  darkPaper && /^(?:#000|#000000|#161616|#17212b|black)$/i.test(color) ? "#e8eeeb" : color;
+
+const getPlainInk = (color: string, darkPaper: boolean) => {
+  const { r, g, b } = Konva.Util.getRGB(color);
+  const luminance = r * 0.213 + g * 0.715 + b * 0.072;
+  const translucent = /^(?:rgba|hsla)\(/i.test(color);
+  return {
+    shadowColor: darkPaper ? "#e8eeeb" : "#29302e",
+    shadowEnabled: !translucent && (darkPaper ? luminance < 100 : luminance > 184),
+    shadowBlur: 1.5,
+    shadowOpacity: 1,
+  };
+};
+
 const getInterpolatedFlatPoints = (points: Point[]) => {
   const cached = interpolatedLineCache.get(points);
   if (cached) return cached;
@@ -87,6 +103,7 @@ export const useCanvasRendering = (
   currentDrawingLineRef: RefObject<Point[]>,
   currentLineStyle: CurrentLineStyle,
   size: RendererSize,
+  darkPaper = false,
 ) => {
   const stageRef = useRef<Konva.Stage | null>(null);
   const staticLayerRef = useRef<Konva.Layer | null>(null);
@@ -113,6 +130,15 @@ export const useCanvasRendering = (
   const currentLineShapeRef = useRef<Konva.Line | null>(null);
   const queuedRenderStateRef = useRef<RenderQueue | null>(null);
   const renderFrameRef = useRef<number | null>(null);
+  const darkPaperRef = useRef(darkPaper);
+
+  useEffect(() => {
+    darkPaperRef.current = darkPaper;
+    lineSourcesRef.current.clear();
+    textSourcesRef.current.clear();
+    renderWindowRef.current = null;
+  }, [darkPaper]);
+
 
   useEffect(() => {
     const container = rendererRef.current;
@@ -201,15 +227,16 @@ export const useCanvasRendering = (
           tension: LINE_TENSION,
           listening: false,
           perfectDrawEnabled: false,
-          shadowForStrokeEnabled: false,
+          shadowForStrokeEnabled: true,
         });
         lineNodesRef.current.set(line.id, node);
         group.add(node);
       }
       if (sourceChanged) {
+        const stroke = displayInk(line.color ?? "#000000", darkPaperRef.current);
         node.setAttrs({
           points: getInterpolatedFlatPoints(line.points),
-          stroke: line.color ?? "#000000",
+          stroke, ...getPlainInk(stroke, darkPaperRef.current),
           strokeWidth: line.strokeWidth ?? 2,
         });
         lineSourcesRef.current.set(line.id, line);
@@ -278,13 +305,14 @@ export const useCanvasRendering = (
       }
       if (textSourcesRef.current.get(textBox.id) !== textBox) {
         const [textNode, borderNode] = node.getChildren();
+        const fill = displayInk(textBox.color ?? "#17212B", darkPaperRef.current);
         textNode.setAttrs({
           text: textBox.text, x: textBox.x, y: textBox.y, width: textBox.width,
-          fill: textBox.color ?? "#17212B", fontFamily: "Arial", fontSize: 16, fontStyle: "bold",
+          fill, ...getPlainInk(fill, darkPaperRef.current), fontFamily: "Arial", fontSize: 16, fontStyle: "bold",
         });
         borderNode.setAttrs({
           x: textBox.x, y: textBox.y, width: textBox.width, height: textBox.height,
-          stroke: "#2563eb", strokeWidth: 1,
+          stroke: darkPaperRef.current ? "#535c58" : "#aebbb6", dash: [4, 3], strokeWidth: 1,
         });
         textSourcesRef.current.set(textBox.id, textBox);
       }
@@ -354,12 +382,14 @@ export const useCanvasRendering = (
       if (!currentLineShapeRef.current) {
         currentLineShapeRef.current = new Konva.Line({
           lineCap: "round", lineJoin: "round", tension: LINE_TENSION, listening: false,
-          perfectDrawEnabled: false, shadowForStrokeEnabled: false,
+          perfectDrawEnabled: false, shadowForStrokeEnabled: true,
         });
         activeLayer.add(currentLineShapeRef.current);
       }
+      const stroke = displayInk(currentLineStyle.color, darkPaperRef.current);
       currentLineShapeRef.current.setAttrs({
-        points: pointsToFlatArray(interpolateLinePointsForRendering(currentDrawingLine)), stroke: currentLineStyle.color,
+        points: pointsToFlatArray(interpolateLinePointsForRendering(currentDrawingLine)), stroke,
+        ...getPlainInk(stroke, darkPaperRef.current),
         strokeWidth: currentLineStyle.strokeWidth, x: offset.x, y: offset.y, scaleX: scale, scaleY: scale,
       });
     } else if (currentLineShapeRef.current) {

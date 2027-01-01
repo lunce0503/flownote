@@ -20,6 +20,7 @@ type ElementChange<T extends { id: string }> = {
   before?: T;
   after?: T;
   beforeIndex: number;
+  afterIndex: number;
 };
 
 type CanvasCommand = {
@@ -39,14 +40,14 @@ const shallowSnapshot = ({ lines, images, textBoxes }: CanvasSnapshot): CanvasSn
 
 const buildChanges = <T extends { id: string }>(before: T[], after: T[]): ElementChange<T>[] => {
   const beforeById = new Map(before.map((element, index) => [element.id, { element, index }]));
-  const afterById = new Map(after.map((element) => [element.id, element]));
+  const afterById = new Map(after.map((element, index) => [element.id, { element, index }]));
   const ids = new Set([...beforeById.keys(), ...afterById.keys()]);
   const changes: ElementChange<T>[] = [];
   ids.forEach((id) => {
     const previous = beforeById.get(id);
     const current = afterById.get(id);
-    if (previous?.element === current) return;
-    changes.push({ id, before: previous?.element, after: current, beforeIndex: previous?.index ?? -1 });
+    if (previous?.element === current?.element) return;
+    changes.push({ id, before: previous?.element, after: current?.element, beforeIndex: previous?.index ?? -1, afterIndex: current?.index ?? -1 });
   });
   return changes;
 };
@@ -75,9 +76,10 @@ const buildCommand = (before: CanvasSnapshot, after: CanvasSnapshot): CanvasComm
 type HistoryElement = { id: string; status?: CanvasElementStatus };
 
 const restoreExistingElement = <T extends HistoryElement>(before: T, current?: T): T => {
-  if (before.status === "new") return before;
-  if (!current || current.status === "new") return before;
-  return markModified(before);
+  if (before.status === "deleted") return before;
+  // A committed tombstone has disappeared, while a pending one can be modified.
+  if (!current) return { ...before, status: "new" };
+  return markModified({ ...before, status: current.status });
 };
 
 const buildUndoTombstone = <T extends HistoryElement>(current: T): T | null => {
@@ -85,7 +87,11 @@ const buildUndoTombstone = <T extends HistoryElement>(current: T): T | null => {
   return { ...current, status: "deleted" };
 };
 
-const restoreChanges = <T extends HistoryElement>(current: T[], changes: ElementChange<T>[]): T[] => {
+const applyChanges = <T extends HistoryElement>(current: T[], changes: ElementChange<T>[], forward = false): T[] => {
+  if (forward) changes = changes.map(change => ({
+    id: change.id, before: change.after, after: change.before,
+    beforeIndex: change.afterIndex, afterIndex: change.beforeIndex,
+  }));
   if (changes.length === 0) return current;
   const changedIds = new Set(changes.map((change) => change.id));
   const currentById = new Map(current.map((element) => [element.id, element]));
@@ -121,15 +127,21 @@ export const useCanvasHistory = ({
   setTextBoxes,
 }: UseCanvasHistoryArgs) => {
   const historyRef = useRef<CanvasCommand[]>([]);
+  const redoRef = useRef<CanvasCommand[]>([]);
   const pendingBeforeRef = useRef<CanvasSnapshot | null>(null);
   const latestRef = useRef<CanvasSnapshot>({ lines, images, textBoxes });
   const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   useEffect(() => {
     latestRef.current = { lines, images, textBoxes };
-    setCanUndo(historyRef.current.length > 0 || Boolean(
-      pendingBeforeRef.current && buildCommand(pendingBeforeRef.current, latestRef.current),
-    ));
+    const changed = pendingBeforeRef.current && (historyRef.current.length === 0 || redoRef.current.length > 0)
+      && buildCommand(pendingBeforeRef.current, latestRef.current);
+    setCanUndo(historyRef.current.length > 0 || Boolean(changed));
+    if (changed && redoRef.current.length) {
+      redoRef.current = [];
+      setCanRedo(false);
+    }
   }, [images, lines, textBoxes]);
 
   const finalizePendingCommand = useCallback(() => {
@@ -138,6 +150,8 @@ export const useCanvasHistory = ({
     const command = buildCommand(before, latestRef.current);
     pendingBeforeRef.current = null;
     if (!command) return;
+    redoRef.current = [];
+    setCanRedo(false);
     historyRef.current.push(command);
     if (historyRef.current.length > MAX_HISTORY_SIZE) historyRef.current.shift();
   }, []);
@@ -152,20 +166,38 @@ export const useCanvasHistory = ({
     finalizePendingCommand();
     const command = historyRef.current.pop();
     if (!command) return;
-    setDrawnLines((current) => restoreChanges(current, command.lines));
-    setImages((current) => restoreChanges(current, command.images));
-    setTextBoxes((current) => restoreChanges(current, command.textBoxes));
+    redoRef.current.push(command);
+    setDrawnLines((current) => applyChanges(current, command.lines));
+    setImages((current) => applyChanges(current, command.images));
+    setTextBoxes((current) => applyChanges(current, command.textBoxes));
     setCanUndo(historyRef.current.length > 0);
+    setCanRedo(true);
+  }, [finalizePendingCommand, setDrawnLines, setImages, setTextBoxes]);
+
+  const redo = useCallback(() => {
+    finalizePendingCommand();
+    const command = redoRef.current.pop();
+    if (!command) return;
+    historyRef.current.push(command);
+    setDrawnLines((current) => applyChanges(current, command.lines, true));
+    setImages((current) => applyChanges(current, command.images, true));
+    setTextBoxes((current) => applyChanges(current, command.textBoxes, true));
+    setCanUndo(true);
+    setCanRedo(redoRef.current.length > 0);
   }, [finalizePendingCommand, setDrawnLines, setImages, setTextBoxes]);
 
   const clearHistory = useCallback(() => {
     historyRef.current = [];
+    redoRef.current = [];
+    setCanRedo(false);
     pendingBeforeRef.current = null;
     setCanUndo(false);
   }, []);
 
   return {
     canUndo,
+    canRedo,
+    redo,
     clearHistory,
     recordHistory,
     undo,

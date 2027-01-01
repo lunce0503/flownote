@@ -125,13 +125,11 @@ test('canvas controls expose pen colors on demand and keep status overlays compa
 
   const viewportStatus = page.getByTestId('canvas-viewport-status');
   await expect(viewportStatus).toBeVisible();
-  const placement = await viewportStatus.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    return { position: getComputedStyle(element).position, left: rect.left, bottom: innerHeight - rect.bottom };
-  });
-  expect(placement.position).toBe('absolute');
-  expect(placement.left).toBeLessThanOrEqual(16);
-  expect(placement.bottom).toBeLessThanOrEqual(16);
+  await expect(viewportStatus).toHaveCSS('position', 'absolute');
+  const editor = (await page.getByTestId('canvas-input-surface').boundingBox())!;
+  const status = (await viewportStatus.boundingBox())!;
+  expect(status.x - editor.x).toBeCloseTo(12);
+  expect(editor.y + editor.height - status.y - status.height).toBeCloseTo(12);
 });
 
 test('canvas title editing and feedback controls persist in cloud staging', async ({ page, request }) => {

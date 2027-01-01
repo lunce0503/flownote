@@ -1,5 +1,5 @@
-import { WorkspaceIcon } from '@/shared/ui/featureIcons';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { convertLegacy, assertImageFits, assertNoteImageSaveFits, isMarkdown, noteDrafts, recoveryState, getNote, postNoteData, isCodeContent, noteFileName, assertCodeNoteFits } from '@/entities/blog';
 import type { BlockDataProps, NoteDraft } from '@/entities/blog';
 import { useDocumentTitle } from '@/shared/lib/useDocumentTitle';
@@ -8,7 +8,7 @@ import { getAuthUser } from '@/shared/api';
 import { isDeviceOnly } from '@/shared/lib/deviceMode';
 import { getSyncClientId, subscribeSyncEvents } from '@/shared/lib/sync';
 import { createNoteSaveQueue, waitForNoteSave } from '@/features/blog';
-import { Type, Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Check, LoaderCircle, CircleAlert, CloudOff } from 'lucide-react';
+import { Type, Code, Columns2, Download, Eye, MoreVertical, Pencil, RefreshCw, SlidersHorizontal, Check, LoaderCircle, CircleAlert, CloudOff, ArrowUpRight, FileText, Sparkles, X } from 'lucide-react';
 import MarkdownSource from './MarkdownSource';
 import NoteInteraction from './NoteInteraction';
 import type { NoteTextTools, RegisterNoteTools } from './noteMobileTools';
@@ -19,7 +19,46 @@ const Preview = lazy(() => import('./MarkdownPreview'));
 const LiveEditor = lazy(() => import('./LiveMarkdownEditor'));
 const CodeEditor = lazy(() => import('./CodeEditor'));
 
-export default function NoteEditor({ owner, id, onNavigateToWorkspace }: { onNavigateToWorkspace: () => void; owner: string; id: string; }) {
+type EditorChrome = {
+  fileActions: ReactNode;
+  locationActions: ReactNode;
+};
+
+const noteDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+
+function NoteAssistant({ local }: { local: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  return <footer className="note-assistant">
+    <button ref={trigger} type="button" className="note-assistant-trigger" aria-haspopup="dialog"
+      onClick={() => dialog.current?.showModal()}>
+      <span className="note-assistant-prompt">이 노트에 대해 물어보세요</span>
+      <span className="note-assistant-row">
+        <span className="note-assistant-brand"><Sparkles size={17} aria-hidden="true" /> Codex</span>
+        <span className="note-assistant-context"><FileText size={15} aria-hidden="true" /> 현재 노트</span>
+        <span className="note-assistant-status">PC 미연결</span>
+        <span className="note-assistant-open"><ArrowUpRight size={17} aria-hidden="true" /></span>
+      </span>
+    </button>
+    <dialog ref={dialog} className="note-assistant-dialog" aria-label="Codex 도움말"
+      onClose={() => trigger.current?.focus({ preventScroll: true })}
+      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+      <div className="note-assistant-dialog-content">
+        <header>
+          <h2><Sparkles size={18} aria-hidden="true" /> Codex · PC 미연결</h2>
+          <button type="button" aria-label="Codex 도움말 닫기" onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+        </header>
+        <p>{local
+          ? 'AI 에이전트를 사용하려면 설정에서 서버 연결을 켜세요.'
+          : 'AI 에이전트에 질문을 직접 입력할 수 있습니다.'}</p>
+        <Link to={local ? '/settings' : '/agent'}>{local ? '동기화 설정' : 'AI 에이전트 열기'}<ArrowUpRight size={16} aria-hidden="true" /></Link>
+      </div>
+    </dialog>
+  </footer>;
+}
+
+export default function NoteEditor({ owner, id, ...chrome }: EditorChrome & { owner: string; id: string }) {
   const [loaded, setLoaded] = useState<{ note: BlockDataProps; draft: NoteDraft | null; draftError: boolean } | null>(null);
   const [error, setError] = useState('');
   const [failedDraft, setFailedDraft] = useState<NoteDraft | null>(null);
@@ -41,7 +80,9 @@ export default function NoteEditor({ owner, id, onNavigateToWorkspace }: { onNav
     });
     return () => abort.abort();
   }, [owner, id, reload]);
-  if (error) return <div role="alert" className="note-notice">{error}
+  if (error) return <div role="alert" className="note-notice">
+    {chrome.locationActions}{chrome.fileActions}
+    <p>{error}</p>
     <button onClick={() => { setError(''); setFailedDraft(null); setReload(v => v + 1); }}>다시 불러오기</button>
     {failedDraft && <>
       <p>서버본 확인 전에도 기기 초안을 내보낼 수 있습니다.</p>
@@ -55,12 +96,12 @@ export default function NoteEditor({ owner, id, onNavigateToWorkspace }: { onNav
     </>}
   </div>;
   if (!loaded) return <p role="status">선택한 노트를 불러오는 중…</p>;
-  return <Editor key={`${owner}:${id}:${reload}`} owner={owner} initial={loaded.note} draft={loaded.draft} draftError={loaded.draftError} onNavigateToWorkspace={onNavigateToWorkspace}
+  return <Editor key={`${owner}:${id}:${reload}`} owner={owner} initial={loaded.note} draft={loaded.draft} draftError={loaded.draftError} {...chrome}
     reload={() => { setLoaded(null); setReload(v => v + 1); }} />;
 }
 
-function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspace }: {
-  onNavigateToWorkspace: () => void; owner: string; initial: BlockDataProps; draft: NoteDraft | null; draftError: boolean; reload: () => void;
+function Editor({ owner, initial, draft, draftError, reload, fileActions, locationActions }: EditorChrome & {
+  owner: string; initial: BlockDataProps; draft: NoteDraft | null; draftError: boolean; reload: () => void;
 }) {
   const state = draft ? recoveryState(draft, initial) : 'matched';
   const [note, setNote] = useState(initial);
@@ -79,7 +120,12 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
   const [original, setOriginal] = useState(false);
   const [conversionError,setConversionError]=useState('');
   const [remoteChanged, setRemoteChanged] = useState(false);
-  const [queue] = useState(() => createNoteSaveQueue(owner, initial, snapshot => postNoteData({ ...snapshot, client_id: getSyncClientId() }), () => getAuthUser()?.id === owner, setStatus));
+  const [updatedAt, setUpdatedAt] = useState(initial.updated_at);
+  const [queue] = useState(() => createNoteSaveQueue(owner, initial, async snapshot => {
+    const saved = await postNoteData({ ...snapshot, client_id: getSyncClientId() });
+    if (saved.updated_at) setUpdatedAt(saved.updated_at);
+    return saved;
+  }, () => getAuthUser()?.id === owner, setStatus));
   const needsReview = remoteChanged || queue.conflicted;
   useEffect(() => {
     noteDrafts.activate(owner);
@@ -138,20 +184,6 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
   };
   const code = isCodeContent(note.content) ? note.content : null;
   const markdown = isMarkdown(note.content) ? note.content : null;
-  const root = useRef<HTMLDivElement>(null);
-  const codeNote = code !== null;
-  useLayoutEffect(() => {
-    if (!codeNote) return;
-    const element = root.current!;
-    const resize = () => {
-      if (!window.matchMedia('(max-width: 700px)').matches) { element.style.removeProperty('height'); return; }
-      const visual = window.visualViewport;
-      const top = Math.max(0, element.getBoundingClientRect().top - (visual?.offsetTop ?? 0));
-      element.style.height = `${Math.max(120, (visual?.height ?? innerHeight) - top)}px`;
-    };
-    resize(); window.addEventListener('resize', resize); window.visualViewport?.addEventListener('resize', resize);
-    return () => { window.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('resize', resize); };
-  }, [codeNote]);
   const legacy = Array.isArray(note.content) ? note.content : markdown?.legacy_original;
   const converted = Array.isArray(note.content) ? convertLegacy(note.content) : null;
   const validateImage=(value:string,src:string)=>assertImageFits(value,src,noteRef.current);
@@ -180,7 +212,23 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
   const saveWarning = !offline && !pendingSave && status !== '서버에 저장됨';
   const saveLabel = offline ? '기기 저장' : saveWarning ? '확인 필요' : pendingSave ? '저장 중' : '저장됨';
   const SaveIcon = saveWarning ? CircleAlert : pendingSave ? LoaderCircle : offline ? CloudOff : Check;
-  return <div ref={root} className={`note-document${code ? ' note-document-code' : ''}`} data-note-id={initial.id}>
+  const title = <input data-note-title aria-label="노트 제목" value={note.title} disabled={!!recovery || needsReview}
+    autoFocus={initial.title === '제목 없음'} onFocus={event => { if (event.target.value === '제목 없음') event.target.select(); }}
+    onChange={event => change({ ...noteRef.current, title: event.target.value })}
+    onCompositionEnd={event => change({ ...noteRef.current, title: event.currentTarget.value })} />;
+  const controls = <>
+    <span className="note-save-status" data-warning={saveWarning} title={status}>
+      <SaveIcon size={16} aria-hidden="true" /><span className="note-save-label" aria-hidden="true">{saveLabel}</span>
+      <span className="sr-only" role="status" data-testid="note-save-status">{status}</span>
+    </span>
+    {markdown && <WorkspaceActionMenu label="보기 설정" triggerClassName="note-heading-action" icon={<SlidersHorizontal size={17} aria-hidden="true" />} actions={viewActions} />}
+    <WorkspaceActionMenu label="노트 세부 설정" triggerClassName="note-heading-action" icon={<MoreVertical size={18} aria-hidden="true" />}
+      description={status} actions={settingsActions} />
+  </>;
+  const timestamp = new Date(updatedAt ?? initial.created_at);
+  const hasTimestamp = Number.isFinite(timestamp.getTime());
+
+  return <div className={`note-document${code ? ' note-document-code' : ''}`} data-note-id={initial.id}>
     {(recovery || needsReview) && <div className="note-notice" role="alert">
       {recovery ? '기기에 저장된 입력이 있습니다. 서버본과 초안을 확인한 뒤 선택하세요.' : '다른 창의 변경을 확인해야 합니다. 자동 저장을 멈췄습니다.'}
       {recovery && <>
@@ -198,29 +246,33 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
         if (window.confirm('기기 초안 또는 내보내기를 확인한 뒤 최신 서버본을 불러올까요?')) reload();
       }}>서버본 확인</button>}
     </div>}
-    <div className="note-document-heading">
-      {code && <button className="note-code-workspace-shortcut" type="button" aria-label="작업 공간으로" title="작업 공간으로" onClick={onNavigateToWorkspace}><WorkspaceIcon size={19} aria-hidden="true" /></button>}
-      <input aria-label="노트 제목" value={note.title} disabled={!!recovery || needsReview} autoFocus={initial.title === '제목 없음'} onFocus={event => { if (event.target.value === '제목 없음') event.target.select(); }}
-        onChange={e => change({ ...noteRef.current, title: e.target.value })}
-        onCompositionEnd={e => change({ ...noteRef.current, title: e.currentTarget.value })} />
-      <span className="note-save-status" data-warning={saveWarning} title={status}>
-        <SaveIcon size={16} aria-hidden="true" /><span aria-hidden="true">{saveLabel}</span><span className="sr-only" role="status" data-testid="note-save-status">{status}</span>
-      </span>
-      {markdown && <WorkspaceActionMenu label="보기 설정" triggerClassName="note-heading-action" icon={<SlidersHorizontal size={17} aria-hidden="true" />} actions={viewActions} />}
-      <WorkspaceActionMenu label="노트 세부 설정" triggerClassName="note-heading-action" icon={<MoreVertical size={18} aria-hidden="true" />}
-        description={status} actions={settingsActions} />
-    </div>
+    {code && <div className="note-document-heading">
+      {locationActions}
+      {fileActions}
+      {title}
+      {controls}
+    </div>}
     {saveWarning && !recovery && !needsReview && <div className="note-save-warning" role="alert">
       <span>{status}</span>
       {queue.hasPending && status.startsWith('저장 실패') && <button type="button" onClick={() => queue.retry()}>다시 저장</button>}
     </div>}
     <NoteInteraction code={!!code} writing={!!markdown && mode !== 'preview'}
-      actions={markdown && mode !== 'preview' && <>
-        {mode === 'edit' && <button type="button" aria-label="서식" title="서식" aria-pressed={toolsOpen}
-          onMouseDown={event => event.preventDefault()} onClick={() => setToolsOpen(open => !open)}><Type size={18}/>서식</button>}
-        <span ref={setImageHost} className="note-image-slot"/>
+      controls={controls} actions={<>
+        {fileActions}
+        {markdown && mode !== 'preview' && <>
+          {mode === 'edit' && <button type="button" aria-label="서식" title="서식" aria-pressed={toolsOpen}
+            onMouseDown={event => event.preventDefault()} onClick={() => setToolsOpen(open => !open)}><Type size={18}/></button>}
+          <span ref={setImageHost} className="note-image-slot"/>
+        </>}
       </>} disabled={!!recovery || needsReview} editorTools={editorTools}
       onEdit={() => { if (markdown && mode === 'preview') setMode('edit'); }}>
+    {!code && <div className="note-document-heading">
+      <div className="note-document-meta">
+        {locationActions}
+        {hasTimestamp && <time dateTime={timestamp.toISOString()}>{noteDate.format(timestamp)} {updatedAt ? '수정' : '작성'}</time>}
+      </div>
+      {title}
+    </div>}
     {code && <Suspense fallback={<p role="status">코드 편집기 준비 중…</p>}>
       <CodeEditor registerTools={registerTools} content={code} disabled={!!recovery || needsReview}
         validateContent={content => assertCodeNoteFits({ ...noteRef.current, content })}
@@ -245,5 +297,6 @@ function Editor({ owner, initial, draft, draftError, reload, onNavigateToWorkspa
       {(mode === 'preview' || mode === 'split') && <Suspense fallback={<p role="status">미리보기 준비 중…</p>}><Preview source={markdown.markdown} /></Suspense>}
     </div>}
     </NoteInteraction>
+    {!code && <NoteAssistant local={isDeviceOnly()} />}
   </div>;
 }

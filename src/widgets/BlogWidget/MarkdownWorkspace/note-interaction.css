@@ -1,19 +1,30 @@
-.note-interaction { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 300px; }
-.note-view-tools { display: flex; gap: 2px; align-items: center; padding: 2px 4px; overflow-x: auto; scrollbar-width: none; background: var(--workspace-sidebar); border-bottom: 1px solid var(--workspace-border); }
+.note-interaction { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.note-view-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  padding-inline: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--workspace-sidebar);
+  border-bottom: 1px solid var(--workspace-border);
+}
+
 .note-view-tools button { min-height: 40px; min-width: 40px; font-size: 12px; }
-.note-view-tools [aria-pressed=true] { background: var(--workspace-selected); }
-.note-viewport { flex: 1; min-height: 260px; height: 64dvh; overflow: auto; overscroll-behavior: contain; touch-action: none; position: relative; -webkit-touch-callout: none; }
+.note-view-tools [aria-pressed="true"] { background: var(--workspace-selected); }
+.note-viewport { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: none; position: relative; -webkit-touch-callout: none; }
+.note-viewport:focus-visible { outline: 1px solid var(--note-accent); outline-offset: -1px; }
 .note-zoom-content { min-height: 100%; display: flex; flex-direction: column; }
-.note-zoom-content > .note-code-editor { height: max(320px, 55dvh); flex: none; }
 .note-view-status { padding: 4px 10px; font-size: 11px; color: var(--workspace-muted); }
 .note-lasso-overlay { position: fixed; pointer-events: none; z-index: 50; overflow: hidden; }
-.note-lasso-overlay polygon { fill: #c8b79533; stroke: var(--workspace-ink); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.note-lasso-overlay polygon { fill: color-mix(in srgb, var(--note-accent) 18%, transparent); stroke: var(--note-accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .note-quick-menu { position: fixed; z-index: 70; pointer-events: none; color: var(--workspace-ink); }
-.note-quick-center,.note-quick-item { position: absolute; display: flex; align-items: center; justify-content: center; transform: translate(-50%,-50%); border: 1px solid var(--workspace-border); border-radius: 50%; background: var(--workspace-sidebar); box-shadow: 0 3px 12px #0002; }
+.note-quick-center, .note-quick-item { position: absolute; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); border: 1px solid var(--workspace-border); border-radius: 50%; background: var(--workspace-sidebar); box-shadow: 0 3px 12px #0002; }
 .note-quick-center { left: 50%; top: 50%; width: 64px; height: 64px; font-size: 11px; text-align: center; }
 .note-quick-item { width: 52px; height: 52px; flex-direction: column; gap: 2px; font-size: 9px; }
-.note-quick-item[data-selected=true] { background: var(--workspace-ink); color: var(--workspace-paper); }
-@media(max-width:700px) { .note-view-tools { padding: 4px; } .note-view-tools button { min-width: 40px; min-height: 44px; padding: 5px; } }
+.note-quick-item[data-selected="true"] { background: var(--workspace-strong); color: var(--workspace-on-strong); }
+
 /* Inner editor scrollers participate in touch-action negotiation before the
    outer viewport. Keep touch ownership on the note tools through the gesture. */
 .note-viewport .cm-scroller,
@@ -21,13 +32,24 @@
 .note-viewport .note-live-content,
 .note-viewport textarea[aria-label="Markdown 본문"] { touch-action: none !important; }
 .note-interaction-code .note-viewport { overflow: hidden; }
-.note-write-tools { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 2px 4px; border-bottom: 1px solid var(--workspace-border); }
-.note-write-tools button { min-height: 44px; min-width: 44px; padding: 4px; font-size: 12px; }
-.note-write-tools [aria-expanded] { margin-inline-start: auto; }
-.note-write-tools :is([aria-pressed=true],[aria-expanded=true]) { background: var(--workspace-selected); }
+.note-write-tools > .note-file-actions { margin-inline-end: 8px; }
+.note-write-tools > .note-file-actions::after {
+  content: "";
+  height: 18px;
+  border-inline-end: 1px solid var(--workspace-border);
+  transform: translateX(10px);
+}
+.note-write-tools :is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--workspace-selected); }
 .note-image-slot { display: contents; }
 .note-view-status:empty, .note-live-editor[hidden], .note-source-editor[hidden] { display: none; }
-.note-interaction[data-gestures=false] .note-viewport { touch-action: auto; -webkit-touch-callout: default; }
-.note-interaction[data-gestures=false] .note-viewport :is(.note-live-content, textarea[aria-label="Markdown 본문"]) {
-  touch-action: auto !important; -webkit-user-select: text; user-select: text;
+.note-interaction[data-gestures="false"] .note-viewport { touch-action: auto; -webkit-touch-callout: default; }
+.note-interaction[data-gestures="false"] .note-viewport :is(.note-live-content, textarea[aria-label="Markdown 본문"]) {
+  touch-action: auto !important;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (max-width: 700px) {
+  .note-write-tools > .note-file-actions { margin-inline-end: 4px; }
+  .note-view-tools button { min-height: 44px; padding: 5px; }
 }

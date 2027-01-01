@@ -52,7 +52,7 @@ export function CanvasTextBoxEditor({ format, value, position, fontSize, onChang
     ref={rootRef}
     data-canvas-touch-allow="true"
     data-testid="canvas-text-box-editor"
-    className="absolute z-30 flex min-h-0 flex-col rounded-md border-2 border-blue-500 bg-white text-stone-900 shadow-lg"
+    className="canvas-text-editor absolute z-50 flex min-h-0 flex-col rounded-md border-2 shadow-lg"
     style={position}
     onBlur={event => {
       if (importingRef.current || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;

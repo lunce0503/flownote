@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import type { Point, LineElement } from '@/entities/canvas';
-import { removeOrMarkDeleted } from './canvasGeometry';
+import { isRectangleOutline, removeOrMarkDeleted } from './canvasGeometry';
 import { CanvasSpatialIndex } from './canvasSpatialIndex';
 
 type GetCanvasCoords = (e: React.PointerEvent | MouseEvent) => Point;
@@ -35,7 +35,7 @@ const appendPoint = (points: Point[], next: Point) => {
 };
 
 const smoothLinePoints = (points: Point[]) => {
-  if (points.length <= 2) return points;
+  if (points.length <= 2 || isRectangleOutline(points)) return points;
 
   return points.map((point, index) => {
     if (index === 0 || index === points.length - 1) return point;
@@ -69,6 +69,7 @@ export const useDrawing = (getCanvasCoords: GetCanvasCoords) => {
       ? event.nativeEvent.getCoalescedEvents()
       : [event.nativeEvent];
 
+    if (coalescedEvents.length === 0) appendPoint(currentLineRef.current, getCanvasCoords(event));
     coalescedEvents.forEach((sample) => {
       appendPoint(currentLineRef.current, getCanvasCoords(sample));
     });
@@ -91,7 +92,15 @@ export const useDrawing = (getCanvasCoords: GetCanvasCoords) => {
       const hitIds = new Set<string>();
       prev.forEach(line => {
         if (!candidateIds.has(line.id)) return;
-        const hit = line.points.some(pt => Math.hypot(pt.x - x, pt.y - y) < threshold);
+        // Rectangle outlines store only the corners. Hit-test each complete edge.
+        const hit = isRectangleOutline(line.points)
+          ? line.points.slice(1).some((end, index) => {
+              const start = line.points[index];
+              const dx = Math.max(0, Math.min(start.x, end.x) - x, x - Math.max(start.x, end.x));
+              const dy = Math.max(0, Math.min(start.y, end.y) - y, y - Math.max(start.y, end.y));
+              return Math.hypot(dx, dy) < threshold;
+            })
+          : line.points.some(pt => Math.hypot(pt.x - x, pt.y - y) < threshold);
         if (hit) hitIds.add(line.id);
       });
       return hitIds.size > 0 ? removeOrMarkDeleted(prev, hitIds) : prev;

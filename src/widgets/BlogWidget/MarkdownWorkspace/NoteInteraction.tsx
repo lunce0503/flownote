@@ -16,9 +16,10 @@ const actions = {
 };
 type Contact = { origin: NotePoint; previous: NotePoint; moved: boolean };
 
-export default function NoteInteraction({ children, disabled, editorTools, onEdit, actions: writingActions, writing, code = false }: {
+export default function NoteInteraction({ children, disabled, editorTools, onEdit, actions: writingActions, controls, writing, code = false }: {
   code?: boolean;
   actions?: ReactNode;
+  controls?: ReactNode;
   writing?: boolean;
   children: ReactNode;
   editorTools: RefObject<NoteTextTools | null>;
@@ -225,19 +226,20 @@ export default function NoteInteraction({ children, disabled, editorTools, onEdi
   };
 
   const historyButtons = <>
-    <button type="button" aria-label="노트 실행 취소" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.undo()}><Undo2 size={17} /></button>
-    <button type="button" aria-label="노트 다시 실행" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.redo?.()}><Redo2 size={17} /></button>
+    <button type="button" aria-label="노트 실행 취소" title="노트 실행 취소" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.undo()}><Undo2 size={17} /></button>
+    <button type="button" aria-label="노트 다시 실행" title="노트 다시 실행" disabled={disabled} onMouseDown={event => event.preventDefault()} onClick={() => tools()?.redo?.()}><Redo2 size={17} /></button>
   </>;
   return <section className={`note-interaction${code ? ' note-interaction-code' : ''}`} data-testid="note-interaction" data-tool={tool} data-gestures={gestures}>
-    {!code && <div className="workspace-tool-surface note-write-tools" role="toolbar" aria-label="노트 작성 도구">
+    {!code && <div className="note-topbar note-write-tools" role="toolbar" aria-label="노트 작성 도구">
       {writingActions}
       {writing && historyButtons}
-      <button type="button" aria-label="이동 및 선택 도구" aria-expanded={toolsOpen}
+      <button type="button" aria-label="이동 및 선택 도구" title="이동 및 선택 도구" aria-expanded={toolsOpen}
         onMouseDown={event => event.preventDefault()} onClick={() => {
           cancel(); setTool('edit'); setMessage('');
           if (toolsOpen) zoomTo(1);
           setToolsOpen(!toolsOpen);
-        }}><Hand size={16} aria-hidden="true" />이동·선택</button>
+        }}><Hand size={17} aria-hidden="true" /></button>
+      {controls}
     </div>}
     {gestures && <div className="workspace-tool-surface note-view-tools" role="toolbar" aria-label="노트 이동과 선택 도구">
       {(['edit', 'pan', 'lasso'] as const).map(action => {

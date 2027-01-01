@@ -83,7 +83,7 @@ test('explorer folder CRUD, keyboard rename, moving files and deleting only a fo
   await expect(page.getByRole('button', { name: 'Renamed explorer file', exact: true })).toHaveCount(0);
 });
 
-for (const width of [390, 820, 1440]) test(`canvas and note share warm neutral palettes without overflow at ${width}px`, async ({ page }) => {
+for (const width of [390, 820, 1440]) test(`canvas and note share workspace palettes without overflow at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1000 });
   await page.goto('/canvas');
   for (const theme of ['light', 'dark']) {
@@ -93,7 +93,7 @@ for (const width of [390, 820, 1440]) test(`canvas and note share warm neutral p
     await expect(canvas).toBeVisible();
     await expect(page.getByRole('button', { name: 'Workspace canvas', exact: true })).toBeVisible();
     const palette = await canvas.evaluate(node => ['--workspace-paper', '--workspace-sidebar', '--workspace-ink'].map(k => getComputedStyle(node).getPropertyValue(k).trim()));
-    expect(palette).toEqual(theme === 'light' ? ['#ffffff', '#f5f1e8', '#211f1b'] : ['#1d1c19', '#25231f', '#f5f1e8']);
+    expect(palette).toEqual(theme === 'light' ? ['#ffffff', '#f5f6f5', '#282f31'] : ['#191b1b', '#141616', '#ebece9']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
     await page.goto(`/blog/${noteId}`);
     await expect((await markdownSource(page))).toBeVisible();

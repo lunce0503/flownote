@@ -1,13 +1,16 @@
+import { isInstalledApp } from "@/shared/lib/androidApp";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type DragEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Check, Clock3, Ellipsis, FileCode2, Upload, FilePlus2, FileText, Files, Folder, FolderPlus, Loader2, Menu, Palette, PanelsTopLeft, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Check, Clock3, Ellipsis, FileCode2, Upload, FilePlus2, FileText, Files, Folder, FolderPlus, Loader2, Menu, Palette, PanelsTopLeft, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { deleteNote, getNoteFolders, getNoteSummaries, noteDrafts, postNoteData, updateNoteTitle, CODE_FILE_ACCEPT, newCodeContent, readCodeFile, assertCodeNoteFits, type BlockDataProps, type NoteSummary, type NoteFolder } from '@/entities/blog';
+import { listBooks } from '@/features/library';
+import { WorkspaceFavorites, WorkspaceSidebarAccount, WorkspaceSidebarNavigation, useWorkspaceChrome } from '@/widgets/WorkspaceChrome';
 import { useAuth } from '@/features/auth';
 import { pauseNoteSave, waitForNoteSave, CodeFileDialog } from '@/features/blog';
 import { getAuthUser } from '@/shared/api';
 import { newWorkspaceId } from '@/shared/lib/deviceMode';
 import { getSyncClientId } from '@/shared/lib/sync';
-import { WorkspaceTabBar, SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, ensureSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, useWorkspaceRecentSearch, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
+import { WorkspaceTabBar, SharedFolderTree, WorkspaceActionMenu, getSharedFolders, createSharedFolder, ensureSharedFolder, unifiedFolders, updateWorkspaceFolder, deleteWorkspaceFolder, moveWorkspaceMember, type SharedFolder, workspaceFiles, workspaceFileKey, useWorkspaceBooks, useWorkspaceRecentSearch, type WorkspaceCreationKind, type WorkspaceFile, type WorkspaceMenuAction } from '@/features/workspace';
 import {
     createCanvasDocument, deleteCanvasDocument, getCanvasDocuments, getCanvasFolders,
     updateCanvasDocument, type CanvasDocumentSummary, type CanvasFolder,
@@ -52,19 +55,25 @@ function WorkspaceList({ owner }: { owner: string }) {
     const noteCreating = useRef(false);
     const [codeDialog, setCodeDialog] = useState(false);
     const codeInput = useRef<HTMLInputElement>(null);
+    const chrome = useWorkspaceChrome();
+    const publishList = chrome?.publishList;
     const [location, setLocation] = useState('recent');
+    const { files: books, loading: booksLoading, error: bookError, reload: reloadBooks } = useWorkspaceBooks(!!publishList, listBooks);
     const [recentSearch, setRecentSearch] = useWorkspaceRecentSearch();
     const [locationSearch, setLocationSearch] = useState('');
     const [search, setSearch] = location === 'recent' ? [recentSearch, setRecentSearch] : [locationSearch, setLocationSearch];
-    const [compactExplorer, setCompactExplorer] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+    const [compactExplorer, setCompactExplorer] = useState(() => window.matchMedia('(max-width: 850px)').matches);
     const [explorerOpen, setExplorerOpen] = useState(!compactExplorer);
+    const explorerOverlay = compactExplorer && explorerOpen;
     const explorerToggle = useRef<HTMLButtonElement>(null);
     const explorerClose = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
-        const query = window.matchMedia('(max-width: 700px)');
-        const update = () => setCompactExplorer(query.matches);
-        update();
+        const query = window.matchMedia('(max-width: 850px)');
+        const update = () => {
+            setCompactExplorer(query.matches);
+            setExplorerOpen(!query.matches);
+        };
         query.addEventListener('change', update);
         return () => query.removeEventListener('change', update);
     }, []);
@@ -141,6 +150,29 @@ function WorkspaceList({ owner }: { owner: string }) {
     }), [loadLibrary]);
 
     const workspaceFolders = useMemo(() => unifiedFolders(owner, sharedFolders, noteFolders, folders), [owner, sharedFolders, noteFolders, folders]);
+    const resourceFiles = useMemo(() => [
+        ...workspaceFiles(documents.filter(item => !isOptimisticCanvas(item.id)), notes, [], [], 'all', '', 'all', 'recent', workspaceFolders)
+            .map(file => ({
+                id: file.id, title: file.title, kind: file.kind,
+                path: (file.kind === 'note' ? '/blog/' : '/canvas/') + file.id,
+                updatedAt: String(file.updated_at ?? file.created_at),
+            })),
+        ...books,
+    ].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)), [documents, notes, workspaceFolders, books]);
+    const reloadResources = useCallback(() => {
+        void loadLibrary();
+        reloadBooks();
+    }, [loadLibrary, reloadBooks]);
+    const listResources = useMemo(() => ({
+        files: resourceFiles, folders: workspaceFolders, loading: isLoading || booksLoading, error: error || bookError, reload: reloadResources,
+    }), [resourceFiles, workspaceFolders, isLoading, booksLoading, error, bookError, reloadResources]);
+    useEffect(() => {
+        if (publishList) publishList(listResources);
+    }, [publishList, listResources]);
+    useEffect(() => {
+        if (!publishList) return;
+        return () => publishList(null);
+    }, [publishList]);
 
     const handleCreateCanvas = async () => {
         const temporaryId = createOptimisticId(OPTIMISTIC_CANVAS_PREFIX);
@@ -335,6 +367,14 @@ function WorkspaceList({ owner }: { owner: string }) {
         setLocation(next); setRecentSearch(''); setLocationSearch(''); setFileKind('all');
         if (compactExplorer) closeExplorer();
     };
+    const selectLinkedLocation = useEffectEvent((next: string) => selectLocation(next));
+    const linkedLocation: unknown = route.state?.workspaceLocation;
+    useEffect(() => {
+        if (typeof linkedLocation !== 'string' ||
+            (!['recent', 'all', 'unfiled'].includes(linkedLocation) && !linkedLocation.startsWith('shared:'))) return;
+        selectLinkedLocation(linkedLocation);
+        navigate({ pathname: route.pathname, search: route.search, hash: route.hash }, { replace: true, state: null });
+    }, [linkedLocation, navigate, route.pathname, route.search, route.hash]);
     const handleCreateNote = async (document: Pick<BlockDataProps, 'title' | 'content'> = {
         title: '제목 없음', content: { format: 'markdown', version: 1, markdown: '' },
     }) => {
@@ -475,12 +515,18 @@ function WorkspaceList({ owner }: { owner: string }) {
         { label: '새 폴더', icon: <FolderPlus size={18} aria-hidden="true" />, run: () => openFolderForm(selectedFolder?.id ?? null), disabled: isCreatingFolder },
     ];
 
+    const missingFolder = location.startsWith('shared:') && !selectedFolder && !isLoading &&
+        <p role="status">선택한 폴더를 찾을 수 없습니다. 원본 자료는 유지되며 미분류에서 확인할 수 있습니다.</p>;
     const explorerContents = <>
-        <div className="workspace-explorer-heading"><span>탐색기</span><div className="canvas-explorer-heading-actions">{compactExplorer && <button ref={explorerClose} type="button" aria-label="탐색기 닫기" onClick={closeExplorer}><X size={19} aria-hidden="true" /></button>}<button aria-label="목록 새로고침" onClick={() => void loadLibrary()}><RefreshCw size={15} /></button></div></div>
+        {chrome && <WorkspaceSidebarNavigation>
+            {compactExplorer && <button ref={explorerClose} type="button" aria-label="탐색기 닫기" onClick={closeExplorer}><X size={19} aria-hidden="true" /></button>}
+        </WorkspaceSidebarNavigation>}
+        <div className="workspace-explorer-heading"><span>탐색기</span><div className="canvas-explorer-heading-actions">{!chrome && compactExplorer && <button ref={explorerClose} type="button" aria-label="탐색기 닫기" onClick={closeExplorer}><X size={19} aria-hidden="true" /></button>}<button aria-label="목록 새로고침" onClick={reloadResources}><RefreshCw size={15} /></button></div></div>
         <nav aria-label="작업 공간 위치">
             {([['recent', '최근 항목', Clock3], ['all', '모든 파일', PanelsTopLeft], ['unfiled', '미분류', Files]] as const).map(([id, label, Icon]) =>
                 <button key={id} aria-current={location === id ? 'page' : undefined} onClick={() => selectLocation(id)}><Icon size={17} /><span>{label}</span></button>)}
         </nav>
+        {explorerOverlay && missingFolder}
         <div role="tree" aria-label="폴더" onKeyDown={event => {
             const target = event.target as HTMLElement;
             if (target.getAttribute('role') !== 'treeitem') return;
@@ -500,6 +546,7 @@ function WorkspaceList({ owner }: { owner: string }) {
                 edit={openFolderEditor} remove={confirmFolderDelete} createChild={folder => openFolderForm(folder.id)}
                 move={(folder, kind, id) => void moveFile(kind, id, `shared:${folder.id}`)} busy={!!movingCanvasId} />
         </div>
+        {chrome && <><WorkspaceFavorites files={resourceFiles} close={compactExplorer ? closeExplorer : undefined} /><WorkspaceSidebarAccount /></>}
     </>;
 
     return <section className="canvas-library workspace-surface" data-testid="canvas-explorer" data-unified="true" aria-label="노트와 캔버스 작업 공간" onKeyDown={event => {
@@ -509,24 +556,28 @@ function WorkspaceList({ owner }: { owner: string }) {
         if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); }
         else if (compactExplorer && explorerOpen) { event.preventDefault(); closeExplorer(); }
     }}>
-        <header className="workspace-document-bar canvas-library-topbar">
-            <button ref={explorerToggle} aria-label="탐색기 토글" aria-expanded={explorerOpen} aria-controls="canvas-folder-explorer" onClick={() => setExplorerOpen(open => !open)}><Menu size={19} aria-hidden="true" /></button>
+        <header data-app-header={!isInstalledApp || undefined} className="workspace-document-bar canvas-library-topbar" onClickCapture={event => {
+            if (explorerOverlay && event.target instanceof Node && !explorerToggle.current?.contains(event.target)) setExplorerOpen(false);
+        }}>
+            <button ref={explorerToggle} aria-label="탐색기 토글" aria-expanded={explorerOpen} aria-controls="canvas-folder-explorer" onClick={() => { if (explorerOpen) closeExplorer(); else setExplorerOpen(true); }}><Menu size={19} aria-hidden="true" /></button>
             <h1 className="workspace-bar-title">작업 공간</h1>
             <WorkspaceActionButtons actions={topbarActions} />
-            <WorkspaceActionMenu label="작업 공간 더보기" triggerClassName="canvas-topbar-overflow" icon={<Ellipsis size={19} aria-hidden="true" />}
+            <WorkspaceActionMenu label="작업 공간 더보기" triggerClassName="canvas-topbar-overflow" icon={<Plus size={19} aria-hidden="true" />}
                 actions={topbarActions} fallbackFocus={explorerToggle} />
+            {chrome?.headerActions}
             <input ref={codeInput} type="file" hidden aria-label="코드 파일 선택" accept={CODE_FILE_ACCEPT} disabled={isCreating} onChange={event => {
                 const file = event.currentTarget.files?.[0]; event.currentTarget.value = '';
                 if (file) void importCodeFile(file);
             }} />
         </header>
         <div className="canvas-library-body">
+            {explorerOverlay && <div className="canvas-explorer-shield" aria-hidden="true" onClick={closeExplorer} />}
             <aside id="canvas-folder-explorer" className={`workspace-explorer-panel canvas-explorer ${explorerOpen ? 'is-open' : ''}`}
                 data-overlay={compactExplorer} aria-label="파일 탐색기">
                 {explorerContents}
             </aside>
-            <WorkspaceTabBar />
-            <main className="canvas-library-content" inert={compactExplorer && explorerOpen} aria-label="노트와 캔버스 파일 목록" onDragOver={event => event.preventDefault()} onDrop={event => { if (location === 'unfiled') void handleDropOnUnfiled(event); }}>
+            {!explorerOverlay && <WorkspaceTabBar />}
+            <main className="canvas-library-content" inert={explorerOverlay} aria-label="노트와 캔버스 파일 목록" onDragOver={event => event.preventDefault()} onDrop={event => { if (location === 'unfiled') void handleDropOnUnfiled(event); }}>
                 <div className="canvas-location-toolbar">
                     <h2 title={selectedFolder ? folderLabel(selectedFolder.id) : locationName}>{locationName}</h2>
                     <label className="canvas-search"><Search size={16} /><input aria-label="노트와 캔버스 검색" placeholder="파일 검색" value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -561,7 +612,7 @@ function WorkspaceList({ owner }: { owner: string }) {
                     <button type="submit" disabled={isCreatingFolder || !currentForm.name.trim()}>{editingFolderId ? '폴더 저장' : '폴더 만들기'}</button>
                     <button type="button" onClick={() => { setShowFolderForm(false); setEditingFolderId(null); }}>취소</button>
                 </form>}
-                {location.startsWith('shared:')&&!selectedFolder&&!isLoading&&<p role="status">선택한 폴더를 찾을 수 없습니다. 원본 자료는 유지되며 미분류에서 확인할 수 있습니다.</p>}
+                {!explorerOverlay && missingFolder}
                 {error && <div className="canvas-library-error" role="alert">{error}<button onClick={() => void loadLibrary()}>다시 시도</button></div>}
                 {isLoading ? <div className="canvas-library-empty" role="status"><Loader2 size={22} className="canvas-loading-icon" />파일을 불러오는 중…</div> : <section data-testid={location === 'recent' ? 'canvas-recent-section' : 'canvas-folder-section'}>
                     {visibleSubfolders.length > 0 && <nav className="canvas-subfolders" aria-label={selectedFolder ? '하위 폴더' : '최상위 폴더'}>

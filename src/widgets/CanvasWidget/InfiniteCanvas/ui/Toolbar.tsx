@@ -1,16 +1,17 @@
 import { WorkspaceIcon } from '@/shared/ui/featureIcons';
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { BookOpen, CalendarDays } from 'lucide-react';
-import type { ToolType } from '@/entities/canvas';
+import type { WorkspaceDrawingTool } from '@/features/canvas';
 import type { CanvasLoadTrigger, CanvasSaveState } from '@/features/canvas';
-import { BringToFront, Check, ChevronDown, ClipboardPaste, Copy, Download, Eraser, Hand, ImagePlus, Lasso, Loader2, MoreVertical, Palette, PenLine, Pencil, RefreshCw, RotateCcw, SendToBack, Settings, Trash2, TriangleAlert, Type, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { BringToFront, Check, ChevronDown, ClipboardPaste, Copy, Download, Eraser, Hand, Highlighter, ImagePlus, Lasso, Loader2, MoreVertical, Palette, PenLine, Pencil, RefreshCw, RotateCcw, RotateCw, SendToBack, Square, Settings, Trash2, TriangleAlert, Type, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface ToolbarProps {
   canvasTitle: string;
   onNavigateToWorkspace: () => void;
   onRenameCanvas: (title: string) => Promise<void>;
-  tool: ToolType;
-  setTool: (tool: ToolType) => void;
+  tool: WorkspaceDrawingTool;
+  setTool: (tool: WorkspaceDrawingTool) => void;
   handleAssetUpload: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   isImportingAssets: boolean;
   assetImportMessage: string;
@@ -23,6 +24,10 @@ interface ToolbarProps {
   saveState: CanvasSaveState;
   handleUndo: () => void;
   canUndo: boolean;
+  canRedo: boolean;
+  handleRedo: () => void;
+  strokeWidth: number;
+  onStrokeWidthChange: (width: number) => void;
   lassoSelectionCount: number;
   hasCopiedLassoSelection: boolean;
   onCopyLassoSelection: () => void;
@@ -38,11 +43,13 @@ interface ToolbarProps {
   isCanvasSettingsVisible: boolean;
   onToggleCanvasSettingsVisible: () => void;
   onOpenPlannerSuggestions: () => void;
-  onOpenPdfReader: () => void;
+  isPdfReaderVisible: boolean;
+  onTogglePdfReader: (trigger: HTMLButtonElement) => void;
 }
 
 const PEN_COLORS = [
   { label: '검정', value: '#000000' },
+  { label: '민트', value: '#008a68' },
   { label: '빨강', value: '#DC2626' },
   { label: '파랑', value: '#2563EB' },
   { label: '초록', value: '#16A34A' },
@@ -51,11 +58,11 @@ const PEN_COLORS = [
 ];
 
 // 장식용 Palette(16)는 스와치와 정렬을 맞추기 위해 작게 유지한다.
-const TOOLBAR_ICON_SIZE = 18;
+const TOOLBAR_ICON_SIZE = 17;
+const QUICK_COLORS = [PEN_COLORS[0], PEN_COLORS[1], PEN_COLORS[6], PEN_COLORS[2], PEN_COLORS[5]];
 
-const floatingToolbarClass = 'workspace-tool-surface pointer-events-auto flex min-h-11 shrink-0 items-center gap-1 px-1 shadow-sm';
-const iconButtonClass = 'workspace-tool-button inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center p-2 transition active:scale-95';
-const selectedIconButtonClass = 'workspace-tool-selected';
+const floatingToolbarClass = 'canvas-tool-surface workspace-tool-surface pointer-events-auto';
+const iconButtonClass = 'canvas-icon-button workspace-tool-button';
 const libraryButtonClass = `${iconButtonClass} workspace-tool-surface shadow-sm`;
 
 const TOUCH_TAP_MAX_MOVEMENT = 10;
@@ -119,13 +126,13 @@ const ColorSwatchButton: React.FC<ColorSwatchButtonProps> = ({ color, selected, 
   <button
     type="button"
     {...touchActivation(onSelect)}
-    className="group inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-full transition active:scale-95"
+    className="canvas-icon-button canvas-color-button"
     aria-label={`${labelPrefix} ${color.label}`}
     aria-pressed={selected}
   >
     <span
-      className={`rounded-full shadow-sm ring-offset-2 transition-all ${selected ? 'h-8 w-8 ring-2 ring-stone-950' : 'h-6 w-6 ring-1 ring-black/10 group-hover:h-7 group-hover:w-7'}`}
-      style={{ backgroundColor: color.value }}
+      className="canvas-color-sample"
+      style={{ backgroundColor: color.value === '#000000' ? 'var(--workspace-ink)' : color.value }}
     />
   </button>
 );
@@ -142,7 +149,7 @@ const PenColorPalette: React.FC<PenColorPaletteProps> = ({ penColor, onPenColorC
     <div
       id="canvas-pen-color-palette"
       data-pen-palette="true"
-      className={`${floatingToolbarClass} canvas-toolbar-scroll absolute left-1/2 top-[7.75rem] z-[60] max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-x-auto lg:top-16`}
+      className={`${floatingToolbarClass} canvas-toolbar-scroll canvas-pen-palette`}
       role="dialog"
       aria-label="펜 색상 선택"
     >
@@ -197,8 +204,7 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
     try {
       await onRenameCanvas(nextTitle);
       setIsEditing(false);
-    } catch (renameError) {
-      console.error('Failed to rename canvas:', renameError);
+    } catch {
       setError('제목을 저장하지 못했습니다.');
     } finally {
       setIsSaving(false);
@@ -225,9 +231,10 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
       onSubmit={(event) => { event.preventDefault(); void saveTitle(); }}
     >
       <input
-        className="h-8 min-w-0 flex-1 rounded-md border border-amber-400 bg-white px-2 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-300"
+        className="canvas-title-input"
         value={draftTitle}
-        onChange={(event) => setDraftTitle(event.target.value)}
+        disabled={isSaving}
+        onChange={(event) => { setDraftTitle(event.target.value); setError(null); }}
         onKeyDown={(event) => { if (event.key === 'Escape') cancelEditing(); }}
         aria-label="캔버스 제목"
         maxLength={120}
@@ -239,7 +246,7 @@ const CanvasTitleEditor: React.FC<CanvasTitleEditorProps> = ({ canvasTitle, onRe
       <button type="button" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-stone-100" onClick={cancelEditing} disabled={isSaving} aria-label="제목 편집 취소">
         <X size={15} />
       </button>
-      {error && <span className="sr-only" role="alert">{error}</span>}
+      {error && <span className="canvas-title-error" role="alert">{error}</span>}
     </form>
   );
 };
@@ -262,6 +269,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   saveState,
   handleUndo,
   canUndo,
+  canRedo,
+  handleRedo,
+  strokeWidth,
+  onStrokeWidthChange,
   lassoSelectionCount,
   hasCopiedLassoSelection,
   onCopyLassoSelection,
@@ -277,18 +288,26 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   isCanvasSettingsVisible,
   onToggleCanvasSettingsVisible,
   onOpenPlannerSuggestions,
-  onOpenPdfReader,
+  isPdfReaderVisible,
+  onTogglePdfReader,
 }) => {
   const [isFileMenuOpen, setIsFileMenuOpen] = React.useState(false);
   const [isMobileToolMenuOpen, setIsMobileToolMenuOpen] = React.useState(false);
   const [isPenPaletteOpen, setIsPenPaletteOpen] = React.useState(false);
+  const [actionsHost, setActionsHost] = React.useState<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const host = document.getElementById('workspace-canvas-actions');
+    if (host) queueMicrotask(() => setActionsHost(host));
+  }, []);
   const fileMenuButtonRef = React.useRef<HTMLButtonElement>(null);
   const fileMenuRef = React.useRef<HTMLDivElement>(null);
   const mobileToolMenuButtonRef = React.useRef<HTMLButtonElement>(null);
   const mobileToolMenuRef = React.useRef<HTMLDivElement>(null);
   const touchActivation = useTouchActivation();
-  const toolButtons: Array<{ tool: ToolType; label: string; icon: React.ReactNode }> = [
+  const toolButtons: Array<{ tool: WorkspaceDrawingTool; label: string; icon: React.ReactNode }> = [
     { tool: 'pen', label: '펜', icon: <PenLine size={TOOLBAR_ICON_SIZE} /> },
+    { tool: 'highlighter', label: '형광펜', icon: <Highlighter size={TOOLBAR_ICON_SIZE} /> },
+    { tool: 'rectangle', label: '사각형', icon: <Square size={TOOLBAR_ICON_SIZE} /> },
     { tool: 'eraser', label: '지우개', icon: <Eraser size={TOOLBAR_ICON_SIZE} /> },
     { tool: 'lasso', label: '올가미', icon: <Lasso size={TOOLBAR_ICON_SIZE} /> },
     { tool: 'handle', label: '이동', icon: <Hand size={TOOLBAR_ICON_SIZE} /> },
@@ -308,7 +327,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     ? `${saveState.message} ${saveState.pendingRetries}`
     : saveState.message;
 
-  const activateTool = (nextTool: ToolType) => {
+  const activateTool = (nextTool: WorkspaceDrawingTool) => {
     setIsMobileToolMenuOpen(false);
     if (nextTool === 'pen') {
       setTool('pen');
@@ -338,7 +357,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   React.useEffect(() => {
     if (!isPenPaletteOpen) return;
     const closePalette = (event: Event) => {
-      if (event.type === 'keydown' && (event as KeyboardEvent).key !== 'Escape') return;
+      if (event.type === 'keydown') {
+        if ((event as KeyboardEvent).key === 'Escape') {
+          event.preventDefault();
+          setIsPenPaletteOpen(false);
+          document.querySelector<HTMLButtonElement>('[data-pen-trigger]')?.focus();
+        }
+        return;
+      }
       const target = event.target;
       if (target instanceof Element && (target.closest('[data-pen-palette]') || target.closest('[data-pen-trigger]'))) return;
       setIsPenPaletteOpen(false);
@@ -358,7 +384,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       if (restoreFocus) window.requestAnimationFrame(() => mobileToolMenuButtonRef.current?.focus());
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeMenu(true);
+      if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); }
     };
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -382,7 +408,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       if (restoreFocus) window.requestAnimationFrame(() => fileMenuButtonRef.current?.focus());
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeMenu(true);
+      if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); }
     };
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -408,14 +434,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     items[(currentIndex + offset + items.length) % items.length].focus();
   };
 
-  const mobileMenuItemClass = 'flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm font-semibold text-stone-800 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50';
-
-  return (
-    <div
-      data-canvas-touch-allow="true"
-      className="pointer-events-none absolute inset-x-2 top-2 z-50 flex flex-col items-center gap-2 text-stone-950 touch-pan-x touch-pan-y"
-    >
-      <div className="pointer-events-auto relative flex w-full items-center gap-2 p-1 lg:hidden">
+  const mobileMenuItemClass = 'canvas-file-menu-item';
+  const fileActions = (
+    <div data-canvas-touch-allow="true" className="canvas-document-actions">
         <button
           type="button"
           {...touchActivation(onNavigateToWorkspace)}
@@ -425,11 +446,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         >
           <WorkspaceIcon size={TOOLBAR_ICON_SIZE} />
         </button>
-        <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface flex min-h-11 min-w-0 flex-1 items-center px-3 text-sm font-semibold shadow-sm" />
+        <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="canvas-title-editor workspace-tool-button" />
         <div
           data-testid="canvas-save-status"
           data-save-state={saveState.status}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center bg-transparent text-stone-500"
+          className="canvas-save-status"
           role="status"
           aria-label={saveStatusLabel}
           aria-live="polite"
@@ -437,11 +458,27 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           {saveStatusIcon}
           <span className="sr-only">{saveStatusLabel}</span>
         </div>
+        <button type="button"
+          onClick={event => onTogglePdfReader(event.currentTarget)}
+          className="canvas-pdf-trigger canvas-icon-button workspace-tool-button"
+          aria-label="PDF 책 읽기" aria-expanded={isPdfReaderVisible}
+          title={isPdfReaderVisible ? 'PDF 닫기' : 'PDF 함께 보기'}
+        ><BookOpen size={TOOLBAR_ICON_SIZE} /><span>{isPdfReaderVisible ? 'PDF 닫기' : 'PDF 함께 보기'}</span></button>
+        <div className="canvas-desktop-file-controls">
+          {saveState.status === 'failed' && <button type="button" className={iconButtonClass} {...touchActivation(() => { void retryPendingSaves(); })} aria-label="저장 재시도"><RefreshCw size={TOOLBAR_ICON_SIZE} /></button>}
+          {saveState.status === 'conflict' && <button type="button" className={iconButtonClass} {...touchActivation(() => { void onRecoverConflict(); })} aria-label="초안을 새 캔버스로 복구"><Copy size={TOOLBAR_ICON_SIZE} /></button>}
+          {canCancelRetry && <button type="button" className={iconButtonClass} {...touchActivation(cancelPendingSaves)} aria-label="저장 재시도 취소"><X size={TOOLBAR_ICON_SIZE} /></button>}
+          <button type="button" className={iconButtonClass} {...touchActivation(() => { void handleSave(); })} aria-label="캔버스 저장" title="캔버스 저장"><Download size={TOOLBAR_ICON_SIZE} /></button>
+          <button type="button" className={iconButtonClass} {...touchActivation(() => { void handleLoad(); })} disabled={saveState.status === 'loading'} aria-label="캔버스 불러오기" title="캔버스 불러오기"><Upload size={TOOLBAR_ICON_SIZE} /></button>
+          {saveState.status === 'loading' && <button type="button" className={iconButtonClass} {...touchActivation(cancelCanvasLoad)} aria-label="캔버스 불러오기 취소"><X size={TOOLBAR_ICON_SIZE} /></button>}
+          <button type="button" className={iconButtonClass} {...touchActivation(onOpenPlannerSuggestions)} aria-label="플래너 제안" title="플래너 제안"><CalendarDays size={TOOLBAR_ICON_SIZE} /></button>
+          <button type="button" className={iconButtonClass} {...touchActivation(onToggleCanvasSettingsVisible)} aria-label="캔버스 설정" title="캔버스 설정" aria-pressed={isCanvasSettingsVisible}><Settings size={TOOLBAR_ICON_SIZE} /></button>
+        </div>
         <button
           ref={fileMenuButtonRef}
           type="button"
           {...touchActivation(() => setIsFileMenuOpen((open) => !open))}
-          className={libraryButtonClass}
+          className={iconButtonClass}
           aria-label="파일 동작"
           aria-haspopup="menu"
           aria-expanded={isFileMenuOpen}
@@ -450,8 +487,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </button>
 
         {isFileMenuOpen && (
-          <div ref={fileMenuRef} className="absolute right-1 top-full z-50 mt-1 w-56 overflow-hidden rounded-lg bg-white py-1 shadow-xl ring-1 ring-stone-200" role="menu" onKeyDown={handleFileMenuKeyDown}>
-            <button type="button" role="menuitem" className={mobileMenuItemClass} {...touchActivation(() => { setIsFileMenuOpen(false); onOpenPdfReader(); })}><BookOpen size={18} /> PDF 책 읽기</button>
+          <div ref={fileMenuRef} className="canvas-file-menu" role="menu" onKeyDown={handleFileMenuKeyDown}>
+            <button type="button" role="menuitem" className={mobileMenuItemClass} onClick={() => { setIsFileMenuOpen(false); if (fileMenuButtonRef.current) onTogglePdfReader(fileMenuButtonRef.current); }} aria-label="PDF 책 읽기"><BookOpen size={18} /> {isPdfReaderVisible ? "PDF 닫기" : "PDF 함께 보기"}</button>
             <button type="button" role="menuitem" className={mobileMenuItemClass} {...touchActivation(() => { setIsFileMenuOpen(false); onOpenPlannerSuggestions(); })}><CalendarDays size={18} /> 플래너 제안</button>
             {saveState.status === 'conflict' && (
               <button type="button" role="menuitem" className={mobileMenuItemClass} {...touchActivation(() => { setIsFileMenuOpen(false); void onRecoverConflict(); })}>
@@ -484,226 +521,59 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </button>
           </div>
         )}
-      </div>
+    </div>
+  );
+  const toolButton = (item: typeof activeTool, compact: boolean) => (
+    <button key={item.tool} type="button" {...touchActivation(() => activateTool(item.tool))}
+      className={`${iconButtonClass} ${compact ? 'canvas-compact-tool' : ''}`}
+      data-tool-option={item.tool} aria-label={item.label} title={item.label} aria-pressed={tool === item.tool}
+      {...(item.tool === 'pen' ? { 'data-pen-trigger': 'true', 'aria-controls': 'canvas-pen-color-palette', 'aria-expanded': isPenPaletteOpen, 'aria-haspopup': 'dialog' as const } : {})}
+    >
+      {item.icon}
+    </button>
+  );
+  const assetInput = (
+    <label className={iconButtonClass} aria-label="이미지 또는 PDF 추가" title="이미지 또는 PDF 추가">
+      {isImportingAssets ? <Loader2 size={TOOLBAR_ICON_SIZE} className="animate-spin" /> : <ImagePlus size={TOOLBAR_ICON_SIZE} />}
+      <input className="sr-only" type="file" aria-label={assetImportMessage} accept="image/*,application/pdf" multiple onChange={handleMobileImageUpload} disabled={isImportingAssets} />
+    </label>
+  );
 
-      <div className="canvas-toolbar-scroll pointer-events-auto flex w-max max-w-full overflow-x-auto p-1 lg:hidden" aria-label="그리기 도구">
-        <div className={floatingToolbarClass}>
-          <button
-            type="button"
-            {...touchActivation(handleUndo)}
-            data-testid="canvas-undo-button"
-            disabled={!canUndo}
-            className={`${iconButtonClass} ${canUndo ? '' : 'disabled:cursor-not-allowed disabled:opacity-40'}`}
-            aria-label="되돌리기"
-          >
-            <RotateCcw size={TOOLBAR_ICON_SIZE} />
-          </button>
-          <span
-            data-testid="canvas-current-tool"
-            className={`${iconButtonClass} ${selectedIconButtonClass} relative`}
-            aria-label={`현재 도구: ${activeTool.label}`}
-            role="status"
-            aria-live="polite"
-          >
-            {activeTool.icon}
-            <span className="sr-only">{activeTool.label}</span>
-            {activeTool.tool === 'pen' && (
-              <span className="absolute bottom-1.5 h-2 w-2 rounded-full ring-1 ring-white/80" style={{ backgroundColor: penColor }} aria-hidden="true" />
-            )}
-          </span>
-          <button
-            ref={mobileToolMenuButtonRef}
-            data-testid="canvas-tool-menu-toggle"
-            type="button"
-            {...touchActivation(toggleMobileToolMenu)}
-            className={iconButtonClass}
-            aria-label={isMobileToolMenuOpen ? '도구 접기' : '도구 펼치기'}
-            aria-controls="canvas-mobile-tool-menu"
-            aria-expanded={isMobileToolMenuOpen}
-          >
-            <ChevronDown size={TOOLBAR_ICON_SIZE} className={`transition-transform ${isMobileToolMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
+  return (
+    <div data-canvas-touch-allow="true" className="canvas-toolbar" data-fallback={!actionsHost}>
+      {actionsHost ? createPortal(fileActions, actionsHost) : fileActions}
+      <div className={`${floatingToolbarClass} canvas-toolbar-scroll canvas-drawing-tools`} aria-label="그리기 도구">
+        <span data-testid="canvas-current-tool" aria-label={`현재 도구: ${activeTool.label}`} role="status" className="sr-only">{activeTool.label}</span>
+        {!isMobileToolMenuOpen && toolButtons.map(item => toolButton(item, true))}
+        <span className="canvas-tool-divider" aria-hidden="true" />
+        <div className="canvas-quick-colors" role="group" aria-label="빠른 필기 색상">
+          {QUICK_COLORS.map(color => (
+            <ColorSwatchButton key={color.value} color={color} selected={penColor.toLowerCase() === color.value.toLowerCase()} onSelect={() => selectPenColor(color.value)} touchActivation={touchActivation} labelPrefix="빠른 필기 색상" />
+          ))}
         </div>
+        <label className="canvas-stroke-width" title="펜 굵기">
+          <span aria-hidden="true" style={{ height: strokeWidth }} />
+          <ChevronDown size={13} aria-hidden="true" />
+          <select value={strokeWidth} onChange={event => onStrokeWidthChange(Number(event.target.value))} aria-label="펜 굵기">
+            <option value={2}>가는 선 · 2</option>
+            <option value={4}>중간 선 · 4</option>
+            <option value={7}>굵은 선 · 7</option>
+          </select>
+        </label>
+        <span className="canvas-tool-divider" aria-hidden="true" />
+        <button type="button" {...touchActivation(handleUndo)} data-testid="canvas-undo-button" disabled={!canUndo} className={iconButtonClass} aria-label="되돌리기" title="되돌리기"><RotateCcw size={TOOLBAR_ICON_SIZE} /></button>
+        <button type="button" {...touchActivation(handleRedo)} disabled={!canRedo} className={iconButtonClass} aria-label="다시 실행" title="다시 실행"><RotateCw size={TOOLBAR_ICON_SIZE} /></button>
+        <span className="canvas-desktop-asset">{!isMobileToolMenuOpen && assetInput}</span>
+        <button ref={mobileToolMenuButtonRef} data-testid="canvas-tool-menu-toggle" type="button" {...touchActivation(toggleMobileToolMenu)}
+          className={`${iconButtonClass} canvas-compact-tool-toggle`} aria-label={isMobileToolMenuOpen ? '도구 접기' : '도구 펼치기'} aria-controls="canvas-mobile-tool-menu" aria-expanded={isMobileToolMenuOpen} title="더 많은 그리기 도구"
+        ><ChevronDown size={TOOLBAR_ICON_SIZE} aria-hidden="true" /></button>
       </div>
-
       {isMobileToolMenuOpen && (
-        <div
-          ref={mobileToolMenuRef}
-          id="canvas-mobile-tool-menu"
-          className={`${floatingToolbarClass} canvas-toolbar-scroll max-w-full overflow-x-auto lg:hidden`}
-          role="group"
-          aria-label="도구 선택"
-        >
-          {toolButtons.map((item) => {
-            const selected = tool === item.tool;
-            return (
-              <button
-                key={item.tool}
-                type="button"
-                {...touchActivation(() => activateTool(item.tool))}
-                className={`${iconButtonClass} relative ${selected ? selectedIconButtonClass : ''}`}
-                aria-label={item.label}
-                aria-pressed={selected}
-                {...(item.tool === 'pen' ? {
-                  'data-pen-trigger': 'true',
-                  'aria-controls': 'canvas-pen-color-palette',
-                  'aria-expanded': isPenPaletteOpen,
-                  'aria-haspopup': 'dialog' as const,
-                } : {})}
-              >
-                {item.icon}
-                {item.tool === 'pen' && (
-                  <span className="absolute bottom-1.5 h-2 w-2 rounded-full ring-1 ring-white/80" style={{ backgroundColor: penColor }} aria-hidden="true" />
-                )}
-              </button>
-            );
-          })}
-          <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} aria-label="이미지 또는 PDF 추가">
-            {isImportingAssets ? <Loader2 size={TOOLBAR_ICON_SIZE} className="animate-spin" /> : <ImagePlus size={TOOLBAR_ICON_SIZE} />}
-            <input className="sr-only" type="file" aria-label={assetImportMessage} accept="image/*,application/pdf" multiple onChange={handleMobileImageUpload} disabled={isImportingAssets} />
-          </label>
+        <div ref={mobileToolMenuRef} id="canvas-mobile-tool-menu" className={`${floatingToolbarClass} canvas-toolbar-scroll canvas-mobile-tool-menu`} role="group" aria-label="도구 선택">
+          {toolButtons.map(item => toolButton(item, false))}
+          {assetInput}
         </div>
       )}
-
-      {/* 폴더 패널처럼 캔버스 위에 떠 있는 플로팅 툴바 — 필 사이 빈 공간은 캔버스 입력을 통과시킨다. */}
-      <div className="canvas-toolbar-scroll pointer-events-auto hidden w-max max-w-full items-start gap-2 overflow-x-auto p-1 lg:flex">
-        <div className="flex min-w-max items-start gap-2">
-          <button
-            type="button"
-            {...touchActivation(onNavigateToWorkspace)}
-            data-testid="canvas-library-button"
-            className={libraryButtonClass}
-            aria-label="작업 공간으로"
-          >
-            <WorkspaceIcon size={TOOLBAR_ICON_SIZE} />
-          </button>
-          <button type="button" {...touchActivation(onOpenPlannerSuggestions)} className={libraryButtonClass} aria-label="플래너 제안"><CalendarDays size={TOOLBAR_ICON_SIZE} /></button>
-          <button type="button" {...touchActivation(onOpenPdfReader)} className={libraryButtonClass} aria-label="PDF 책 읽기"><BookOpen size={TOOLBAR_ICON_SIZE} /></button>
-          <CanvasTitleEditor canvasTitle={canvasTitle} onRenameCanvas={onRenameCanvas} className="workspace-tool-surface pointer-events-auto flex min-h-11 max-w-[128px] shrink-0 items-center px-3 text-sm font-semibold shadow-sm sm:max-w-[220px] xl:max-w-xs" />
-
-          <div className={floatingToolbarClass} aria-label="도구">
-            <button
-              type="button"
-              {...touchActivation(handleUndo)}
-              data-testid="canvas-undo-button"
-              disabled={!canUndo}
-              className={`${iconButtonClass} ${canUndo ? '' : 'disabled:cursor-not-allowed disabled:opacity-40'}`}
-              aria-label="되돌리기"
-              aria-disabled={!canUndo}
-            >
-              <RotateCcw size={TOOLBAR_ICON_SIZE} />
-            </button>
-            {toolButtons.map((item) => {
-              const selected = tool === item.tool;
-              return (
-                <button
-                  key={item.tool}
-                  type="button"
-                  {...touchActivation(() => activateTool(item.tool))}
-                  className={`${iconButtonClass} relative ${selected ? selectedIconButtonClass : ''}`}
-                  aria-label={item.label}
-                  aria-pressed={selected}
-                  {...(item.tool === 'pen' ? {
-                    'data-pen-trigger': 'true',
-                    'aria-controls': 'canvas-pen-color-palette',
-                    'aria-expanded': isPenPaletteOpen,
-                    'aria-haspopup': 'dialog' as const,
-                  } : {})}
-                >
-                  {item.icon}
-                  {item.tool === 'pen' && (
-                    <span className="absolute bottom-1.5 h-2 w-2 rounded-full ring-1 ring-white/80" style={{ backgroundColor: penColor }} aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })}
-            <label className={`${iconButtonClass} ${isImportingAssets ? 'cursor-wait opacity-60' : 'cursor-pointer'}`} aria-label="이미지 또는 PDF 추가">
-              {isImportingAssets ? <Loader2 size={TOOLBAR_ICON_SIZE} className="animate-spin" /> : <ImagePlus size={TOOLBAR_ICON_SIZE} />}
-              <input className="sr-only" type="file" aria-label={assetImportMessage} accept="image/*,application/pdf" multiple onChange={handleAssetUpload} disabled={isImportingAssets} />
-            </label>
-          </div>
-
-        </div>
-
-        <div className="flex shrink-0 items-start gap-2">
-          <div className={floatingToolbarClass} aria-label="파일과 설정">
-            <div
-              data-testid="canvas-save-status"
-          data-save-state={saveState.status}
-              className="inline-flex h-10 w-10 items-center justify-center bg-transparent text-stone-500"
-              role="status"
-              aria-label={saveStatusLabel}
-              aria-live="polite"
-            >
-              {saveStatusIcon}
-              <span className="sr-only">{saveStatusLabel}</span>
-            </div>
-            {saveState.status === 'conflict' && (
-              <button type="button" {...touchActivation(() => { void onRecoverConflict(); })} className={iconButtonClass} aria-label="초안을 새 캔버스로 복구">
-                <Copy size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {saveState.status === 'failed' && (
-              <button
-                type="button"
-                {...touchActivation(() => { void retryPendingSaves(); })}
-                className={iconButtonClass}
-                aria-label="저장 재시도"
-              >
-                <RefreshCw size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            {canCancelRetry && (
-              <button
-                type="button"
-                {...touchActivation(cancelPendingSaves)}
-                className={iconButtonClass}
-                aria-label="저장 재시도 취소"
-              >
-                <X size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            <button
-              type="button"
-              {...touchActivation(() => { void handleSave(); })}
-              className={iconButtonClass}
-              aria-label="캔버스 저장"
-            >
-              <Download size={TOOLBAR_ICON_SIZE} />
-            </button>
-            <button
-              type="button"
-              {...touchActivation(() => { void handleLoad(); })}
-              className={iconButtonClass}
-              aria-label="캔버스 불러오기"
-              disabled={saveState.status === 'loading'}
-              aria-disabled={saveState.status === 'loading'}
-            >
-              <Upload size={TOOLBAR_ICON_SIZE} />
-            </button>
-            {saveState.status === 'loading' && (
-              <button
-                type="button"
-                {...touchActivation(cancelCanvasLoad)}
-                className={iconButtonClass}
-                aria-label="캔버스 불러오기 취소"
-              >
-                <X size={TOOLBAR_ICON_SIZE} />
-              </button>
-            )}
-            <button
-              type="button"
-              {...touchActivation(onToggleCanvasSettingsVisible)}
-              className={`${iconButtonClass} ${isCanvasSettingsVisible ? selectedIconButtonClass : ''}`}
-              aria-label="캔버스 설정"
-              aria-pressed={isCanvasSettingsVisible}
-            >
-              <Settings size={TOOLBAR_ICON_SIZE} />
-            </button>
-          </div>
-        </div>
-      </div>
-
       {isPenPaletteOpen && (
         <PenColorPalette penColor={penColor} onPenColorChange={selectPenColor} touchActivation={touchActivation} />
       )}
@@ -712,10 +582,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {shouldShowLassoActions && (
         <div
           data-canvas-touch-allow="true"
-          className="canvas-toolbar-scroll pointer-events-auto absolute left-1/2 top-full z-40 mt-2 flex w-max max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full bg-white/95 px-2 py-1 shadow-lg ring-1 ring-stone-200/80 backdrop-blur"
+          className={`${floatingToolbarClass} canvas-toolbar-scroll canvas-lasso-tools`}
           aria-label="선택 영역"
         >
-          {lassoSelectionCount > 0 && <span className="px-2 text-xs font-black text-stone-700">선택 {lassoSelectionCount}</span>}
+          {lassoSelectionCount > 0 && <span className="px-2 text-xs font-semibold">선택 {lassoSelectionCount}</span>}
           {lassoSelectionCount > 0 && (
             <>
               <button
@@ -758,7 +628,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               >
                 <SendToBack size={TOOLBAR_ICON_SIZE} />
               </button>
-              <div className="flex min-h-12 items-center gap-1 rounded-full bg-stone-100 px-2" role="group" aria-label="선택한 선, 이미지, 텍스트 색상 변경">
+              <div className="flex min-h-12 items-center gap-1 rounded-lg px-2" role="group" aria-label="선택한 선, 이미지, 텍스트 색상 변경">
                 <Palette size={16} className="text-stone-600" />
                 {PEN_COLORS.map((color) => (
                   <ColorSwatchButton
